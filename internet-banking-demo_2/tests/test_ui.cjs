@@ -145,8 +145,9 @@ function appHarness(now = Date.parse('2026-11-25T10:20:59Z')) {
     dispatchEvent: event => events.push(event.type),
     querySelectorAll(selector) {
       if (selector === 'input,select,textarea') return elements.filter(node => ['INPUT','SELECT','TEXTAREA'].includes(node.tagName));
-      if (selector === '#authForm input') return ['authName','authEmail','authPassword','authPasswordConfirm'].map(id => byId.get(id));
-      if (selector === '#passwordResetForm input') return ['resetEmail','oldPassword','newPassword','newPasswordConfirm'].map(id => byId.get(id));
+      if (selector === '#authForm input') return ['authName','authPhone','authEmail','authPassword','authPasswordConfirm'].map(id => byId.get(id));
+      if (selector === '#passwordResetForm input') return ['newPassword','newPasswordConfirm'].map(id => byId.get(id));
+      if (selector === '#passwordResetRequestForm input') return ['resetEmail'].map(id => byId.get(id));
       const attribute = selector.match(/^\[([^\]]+)\]$/)?.[1];
       return attribute ? elements.filter(node => node.getAttribute(attribute) !== undefined) : [];
     },
@@ -161,6 +162,13 @@ function appHarness(now = Date.parse('2026-11-25T10:20:59Z')) {
   const setupEnd = script.indexOf("document.querySelectorAll('[data-language]').forEach(button => { button.onclick");
   assert.ok(setupEnd > 0, 'App setup boundary must exist');
   vm.runInContext(script.slice(0, setupEnd), sandbox);
+  // The app now declares this helper between event bindings. Function hoisting
+  // exposes it to the whole browser script; retain that behavior in this harness.
+  if (vm.runInContext('typeof dateFieldValue', sandbox) === 'undefined') {
+    const helper = script.slice(setupEnd).match(/  function dateFieldValue\(input\) \{[\s\S]*?\n  \}/);
+    assert.ok(helper, 'The real date field helper must exist');
+    vm.runInContext(helper[0], sandbox);
+  }
   return {get: id => byId.get(id), run: code => vm.runInContext(code, sandbox), document, storage, events};
 }
 
@@ -183,6 +191,79 @@ test('Switching language preserves entered transfer data and canonical filter va
   }
   app.run("setLanguage('unsupported')");
   assert.equal(app.document.documentElement.lang, 'en');
+});
+
+test('Overview and Statistics tabs expose one selected tab and its matching panel', () => {
+  const app = appHarness();
+  for (const selected of ['overview', 'statistics', 'overview']) {
+    app.run(`setBankView('${selected}')`);
+    assert.equal(app.run('currentBankView'), selected);
+    for (const view of ['overview', 'statistics']) {
+      assert.equal(app.get(`${view}Panel`).classList.contains('hidden'), view !== selected);
+      assert.equal(app.get(`${view}Tab`).getAttribute('aria-selected'), String(view === selected));
+      assert.equal(app.get(`${view}Tab`).tabIndex, view === selected ? 0 : -1);
+    }
+  }
+  assert.ok(app.events.includes('bankviewchange'), 'Analytics must be notified when its tab becomes visible');
+  app.run("setBankView('unknown')");
+  assert.equal(app.run('currentBankView'), 'overview');
+  assert.equal(app.get('overviewPanel').classList.contains('hidden'), false);
+  assert.equal(app.get('statisticsPanel').classList.contains('hidden'), true);
+});
+
+test('Switching dashboard tabs preserves form controls, entered data and history filters', () => {
+  const app = appHarness();
+  const entered = {
+    amount:'1250.50', description:'На подарок', recipient:'3', recipientPhone:'+7 701 234 56 78',
+    transferMode:'scheduled', scheduledFor:'27/11/2026 14:30',
+    historySearch:'Amina', historyStatus:'Completed', historyFrom:'25/11/2026',
+    historyTo:'27/11/2026', historyMin:'100', historyMax:'5000',
+  };
+  const originalControls = new Map();
+  for (const [id, value] of Object.entries(entered)) {
+    app.get(id).value = value;
+    originalControls.set(id, app.get(id));
+  }
+  const historyWrites = app.get('historyBody').htmlWrites;
+  for (const view of ['statistics', 'overview', 'statistics', 'overview']) {
+    app.run(`setBankView('${view}')`);
+    for (const [id, value] of Object.entries(entered)) {
+      assert.equal(app.get(id), originalControls.get(id), `${id}: control was replaced`);
+      assert.equal(app.get(id).value, value, `${id}: entered data changed`);
+    }
+  }
+  assert.equal(app.get('historyBody').htmlWrites, historyWrites, 'Tab switching must not rebuild history');
+});
+
+test('Language switching translates navigation while keeping the active Statistics tab', () => {
+  const app = appHarness();
+  app.run("setBankView('statistics')");
+  for (const language of ['ru','kk','en']) {
+    app.run(`setLanguage('${language}')`);
+    assert.equal(app.run('currentBankView'), 'statistics');
+    assert.equal(app.get('statisticsPanel').classList.contains('hidden'), false);
+    assert.equal(app.get('overviewPanel').classList.contains('hidden'), true);
+    assert.equal(app.get('statisticsTab').getAttribute('aria-selected'), 'true');
+    assert.equal(app.get('overviewTab').textContent, catalog[language].overviewTab);
+    assert.equal(app.get('statisticsTab').textContent, catalog[language].statisticsTab);
+    assert.equal(app.get('bankNavigation').getAttribute('aria-label'), catalog[language].bankNavigation);
+  }
+});
+
+test('Signing in opens Overview and signing out hides and resets bank navigation', async () => {
+  const app = appHarness();
+  app.run("setBankView('statistics'); showAuth('login')");
+  assert.equal(app.run('currentBankView'), 'overview');
+  assert.equal(app.get('bankNavigation').classList.contains('hidden'), true);
+  app.run("loadAccounts = async () => {}; loadRecipients = async () => {}; loadLimits = async () => {};");
+  await app.run("openBank({email:'malika@example.test',name:'Malika',role:'customer'})");
+  assert.equal(app.run('currentBankView'), 'overview');
+  assert.equal(app.get('bankNavigation').classList.contains('hidden'), false);
+  assert.equal(app.get('overviewPanel').classList.contains('hidden'), false);
+  app.run("setBankView('statistics'); resetBankState(); showAuth('login')");
+  assert.equal(app.run('currentBankView'), 'overview');
+  assert.equal(app.get('bankNavigation').classList.contains('hidden'), true);
+  assert.equal(app.get('bankView').classList.contains('hidden'), true);
 });
 
 test('Immediate transfers disable the hidden scheduled date constraint', () => {
@@ -586,4 +667,113 @@ test('History and receipts escape user text and retain status and reference', ()
   assert.ok(receipt.includes('TR-SAFE'));
   assert.ok(receipt.includes('Completed'));
   assert.doesNotMatch(receipt, /<script>/);
+});
+
+// Transfer confirmation (Kaldybay K.): the form prepares a request, the dialog
+// shows that exact snapshot, and only an explicit confirmation calls the API.
+function confirmationHarness() {
+  const app = appHarness();
+  const dialog = app.get('confirmDialog');
+  dialog.open = false;
+  dialog.showModal = () => { dialog.open = true; };
+  dialog.close = () => { if (!dialog.open) return; dialog.open = false; dialog.dispatchEvent({type:'close'}); };
+  dialog.addEventListener('close', () => app.run('cancelConfirmation()'));
+  app.get('amount').focus = () => {};
+  app.run(`globalThis.calls = []; makeRequestId = () => 'TR-' + 'A'.repeat(32); api = async (url, options = {}) => { calls.push({url, body: options.body ? JSON.parse(options.body) : null}); return url === '/api/transfers' || url === '/api/scheduled' ? {...JSON.parse(options.body), status:'Pending', to:'Amina'} : []; };
+    loadAccounts = async () => {}; loadLimits = async () => {};
+    accounts = [{id:1,label:'Everyday account',number:'KZ•• 1001',name:'Malika',balance:5000}]; currentId = 1;
+    recipients = [{id:2,name:'<Amina>',number:'KZ•• 1042'},{id:3,name:'Dias',number:'KZ•• 2001'}]; renderRecipients();`);
+  return {app, dialog, calls: () => app.run('calls')};
+}
+
+test('Submitting the transfer form opens a confirmation and sends nothing yet', () => {
+  const {app, dialog, calls} = confirmationHarness();
+  app.get('recipient').value = '3'; app.get('amount').value = '1250.50'; app.get('description').value = 'Rent';
+  app.run('openConfirmation(buildTransferRequest())');
+  assert.equal(dialog.open, true);
+  assert.equal(calls().length, 0, 'No API request may be made before confirmation');
+  const body = app.get('confirmBody').innerHTML;
+  for (const expected of ['Everyday account · KZ•• 1001', 'Dias · KZ•• 2001', app.run('money(1250.50)'), catalog.en.sendNow, 'Rent', app.run('activeRequestId')]) {
+    assert.ok(body.includes(expected), `Confirmation is missing ${expected}`);
+  }
+  assert.equal(app.get('confirmTransfer').textContent, catalog.en.confirmAndSend);
+});
+
+test('Confirming sends the reviewed snapshot exactly once, even on a double click', async () => {
+  const {app, dialog, calls} = confirmationHarness();
+  app.get('recipient').value = '2'; app.get('amount').value = '300'; app.get('description').value = 'Gift';
+  app.run('openConfirmation(buildTransferRequest())');
+  const reviewed = app.run('JSON.stringify(pendingConfirmation.body)');
+  app.get('amount').value = '999999';
+  await Promise.all([app.run('sendConfirmedTransfer()'), app.run('sendConfirmedTransfer()')]);
+  const sent = calls().filter(call => call.url === '/api/transfers');
+  assert.equal(sent.length, 1, 'A double confirmation must not create two transfers');
+  assert.equal(JSON.stringify(sent[0].body), reviewed, 'The server must receive what the customer reviewed');
+  assert.equal(sent[0].body.amount, '300');
+  assert.equal(dialog.open, false);
+  assert.equal(app.get('notice').className, 'notice show info');
+  assert.equal(app.get('submitButton').disabled, false);
+});
+
+test('Going back or pressing Escape cancels without sending and keeps the entered data', () => {
+  const {app, dialog, calls} = confirmationHarness();
+  app.get('recipient').value = '2'; app.get('amount').value = '450'; app.get('description').value = 'Lunch';
+  app.run('openConfirmation(buildTransferRequest())');
+  const reference = app.run('activeRequestId');
+  dialog.close();
+  assert.equal(dialog.open, false);
+  assert.equal(calls().length, 0);
+  assert.equal(app.run('pendingConfirmation'), null);
+  assert.equal(app.get('notice').textContent, catalog.en.confirmCancelled);
+  assert.equal(app.get('amount').value, '450');
+  assert.equal(app.get('description').value, 'Lunch');
+  app.run('sendConfirmedTransfer()');
+  assert.equal(calls().length, 0, 'A cancelled confirmation cannot be sent later');
+  app.run('openConfirmation(buildTransferRequest())');
+  assert.equal(app.run('pendingConfirmation.body.requestId'), reference, 'Nothing was sent, so the same reference stays safe to reuse');
+});
+
+test('Scheduled confirmations show the UTC+5 time and reminder, retranslate and escape user text', () => {
+  const {app} = confirmationHarness();
+  app.get('transferMode').value = 'scheduled'; app.run('renderTransferMode()');
+  app.get('recipient').value = '2'; app.get('amount').value = '1000';
+  app.get('scheduledFor').value = '27/11/2026 14:30'; app.get('scheduledFor').dataset.dateLocale = 'en';
+  app.get('description').value = '<b>utilities</b>';
+  app.run('openConfirmation(buildTransferRequest())');
+  assert.equal(app.run('pendingConfirmation.endpoint'), '/api/scheduled');
+  assert.equal(app.run('pendingConfirmation.body.scheduledFor'), '2026-11-27T14:30');
+  for (const language of ['ru', 'kk', 'en']) {
+    app.run(`setLanguage('${language}')`);
+    const body = app.get('confirmBody').innerHTML;
+    assert.ok(body.includes(app.run("date('2026-11-27T14:30+05:00')")), `${language}: scheduled time missing`);
+    assert.ok(body.includes(catalog[language].reminderNote));
+    assert.ok(body.includes('&lt;Amina&gt;') && body.includes('&lt;b&gt;utilities'), 'User text must be escaped');
+    assert.ok(!body.includes('<b>'));
+    assert.equal(app.get('confirmTitle').textContent, catalog[language].confirmScheduleTitle);
+    assert.equal(app.get('confirmTransfer').textContent, catalog[language].confirmAndSchedule);
+  }
+});
+
+test('A missing recipient is reported without opening the confirmation; sign-out discards it', () => {
+  const {app, dialog, calls} = confirmationHarness();
+  app.get('recipient').value = ''; app.get('recipientPhone').value = '';
+  const result = app.run('buildTransferRequest()');
+  assert.equal(result.error.key, 'chooseRecipientError');
+  assert.equal(dialog.open, false);
+  app.get('recipientPhone').value = '+7 701 234 56 78'; app.get('amount').value = '200';
+  app.run('openConfirmation(buildTransferRequest())');
+  assert.ok(app.get('confirmBody').innerHTML.includes('+7 701 234 56 78'));
+  assert.equal(app.run('pendingConfirmation.body.toAccountId'), undefined);
+  app.run('resetBankState()');
+  assert.equal(dialog.open, false);
+  assert.equal(app.run('pendingConfirmation'), null);
+  assert.equal(calls().length, 0);
+});
+
+test('The transfer form handler only opens the confirmation and never calls the API itself', () => {
+  const handler = html.match(/\$\('transferForm'\)\.onsubmit = async event => \{([\s\S]*?)\n  \};/);
+  assert.ok(handler, 'Transfer submit handler must exist');
+  assert.match(handler[1], /openConfirmation\(request\)/);
+  assert.doesNotMatch(handler[1], /\bapi\(/);
+  assert.match(html, /\$\('confirmTransfer'\)\.onclick = sendConfirmedTransfer/);
 });

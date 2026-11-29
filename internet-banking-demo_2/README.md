@@ -90,6 +90,8 @@ Defaults can be changed with environment variables before launching the server:
 
 ## Languages and Transfer Statistics
 
+After sign-in, the top navigation separates **Overview** (balance, transfer form and history) from **Statistics** (weekly/monthly totals and monthly highlights). Switching tabs preserves entered form values and filters. Both tabs are translated into EN/RU/KK and support arrow keys, Home and End. Statistics load when opened, refresh while visible and retain the last valid result between tabs; signing out clears the data and resets navigation to Overview. Transfer details and personal information remain accessible from Statistics.
+
 The EN / RU / KK buttons switch languages in one click before and after sign-in. English (`en`), Russian (`ru`), and Kazakh (`kk`) cover the main forms, transfer statuses, errors, history, details and receipts. The choice is saved in the current browser. Names and notes entered by users are kept as written. Currency remains KZT; displayed operation times and scheduling use UTC+5. Kazakh month names have an explicit fallback for browsers with incomplete locale data.
 
 Scheduled transfers and history filters use the application's own localized date controls, so the browser's language cannot supply a conflicting date placeholder or calendar. English shows `DD/MM/YYYY` (with `HH:mm` for scheduling); Russian and Kazakh show day-month-year separated by dots, with localized placeholder letters, month/day names and actions. Dates can be typed or selected from the calendar. Changing language preserves the chosen day and time. Internally, filters compare ISO dates and scheduling sends `YYYY-MM-DDTHH:mm`, still interpreted as UTC+5. Impossible dates and incomplete times are rejected; the calendar supports arrow keys, Escape, Apply and Clear.
@@ -103,7 +105,7 @@ Monthly highlights show the **largest individual transfer**, **smallest individu
 
 Only outgoing `Completed` ledger entries count. Incoming, `Pending`, `Failed`, `Scheduled` and `Cancelled` entries do not. A scheduled transfer enters the statistics once, after successful execution. Empty totals are zero; missing highlights show a translated empty state. The initial successful demo transfer is included when it falls in the period.
 
-Statistics come from authenticated `GET /api/analytics`, over the complete ledger, independently of the history panel's latest-50 limit and its filters. The response contains `currency`, `timeZone`, `asOf`, `week` and `month`. Both periods contain inclusive `start`, exclusive `end`, `totalAmount` (KZT) and `count`. `month` also contains `largest`, `smallest` and `frequentRecipients`. No completion after `asOf` is counted.
+Statistics come from authenticated `GET /api/analytics`, over the complete ledger, independently of the history panel and its filters. The response contains `currency`, `timeZone`, `asOf`, `week` and `month`. Both periods contain inclusive `start`, exclusive `end`, `totalAmount` (KZT) and `count`. `month` also contains `largest`, `smallest` and `frequentRecipients`. No completion after `asOf` is counted.
 
 ### Completion Dates and Existing Data
 
@@ -139,6 +141,8 @@ For older completed records, migration uses an available successful audit event 
 | UI-01 | Layout works on desktop and phone | Cards, forms and actions remain readable at desktop and 390px phone width in all languages. |
 | UI-02 | Statistics refresh preserves keyboard position | Focus the smallest-transfer detail button when smallest and largest are the same transfer; refreshing or changing language keeps focus on that same button. |
 | UI-03 | Background polling keeps unchanged actions usable | Focus Cancel in a scheduled-transfer notice or a history row; polling keeps the existing button. A translated notice restores focus to the same action. |
+| CONF-01 | Every transfer is reviewed before it is sent | **Send transfer** / **Schedule transfer** opens a *Check your transfer* dialog with the source account, recipient (or phone), amount, time (*Send now* or the UTC+5 schedule), description/reminder and reference. No API request is made until **Confirm and send** / **Confirm and schedule**; the server receives exactly the reviewed values once, even on a double click. **Back to edit**, Escape and sign-out send nothing and keep the form data. The dialog follows EN/RU/KK and escapes user text. |
+| UI-04 | Top navigation separates Overview and Statistics without losing work | Fill a transfer and history filter, open Statistics, change language and return. Values remain; one tab/panel is selected. Verify keyboard navigation, details, refresh after a successful transfer, and fresh Overview after another user signs in. |
 
 ### Field Mapping: Form → API → Database
 
@@ -164,7 +168,7 @@ Ordinary retries with the same reference and identical fields return the existin
 ### Implementation Decisions and Assumptions
 
 * Keep the existing Python/SQLite and single-page client for a small local coursework demo; no new service or framework is required. Translation dictionaries stay beside the interface for the team to maintain.
-* Use server-side aggregation instead of adding up visible history rows, so the latest-50 display limit cannot truncate statistics. Integer-tiyn aggregation preserves monetary precision.
+* Use server-side aggregation instead of adding up visible history rows, so history display limits or filters cannot truncate statistics. Integer-tiyn aggregation preserves monetary precision.
 * Use calendar weeks/months in UTC+5 rather than rolling 7/30-day windows, matching the agreed separate week/month totals. Highlights remain monthly.
 * Rank recipients by count rather than total amount, matching the revised requirement. Keep every tied leader rather than arbitrarily hiding one.
 * Refresh statistics with account activity. Keep the last valid result on a temporary network failure and show a translated refresh error; never substitute an error with a zero total. User data is cleared on sign-out.
@@ -195,10 +199,11 @@ node --test tests/test_ui.cjs tests/test_analytics_ui.cjs tests/test_date_picker
 * **Security, Sessions & Access Isolation (`test_09` – `test_12`, `test_24`):** Salted `PBKDF2-HMAC-SHA256` password hashing, unauthenticated rejection (`401`), CSRF enforcement (`403`), IDOR protection across user accounts, and access checks on the actual audit-log endpoint.
 * **Limits & Data-Quality Audit (`test_13` – `test_16`):** Min/max boundary checks (`100` – `1,000,000 KZT`), daily `UTC+5` limit calculation, invalid amount rejection (`E3 Validity`), and 5-minute stale `Pending` detection (`E5 Timeliness`).
 * **Database Integrity & Reconciliation (`test_17` – `test_23`):** Foreign key enforcement, `CHECK` constraints, pending recovery after restart, ledger balance conservation, `/api/next-id` format verification, and recipient privacy masking.
-* **Analytics (`test_analytics.py`):** calendar boundaries, exact totals and extrema, recipient frequency/ties, user isolation, history beyond 50 entries, immutable completion time and non-destructive migration.
+* **Analytics (`test_analytics.py`):** calendar boundaries, exact totals and extrema, recipient frequency/ties, user isolation, complete history and statistics beyond 50 entries, immutable completion time and non-destructive migration.
 * **Scheduled transfers (`test_scheduled.py`):** deferred debit, cancellation, execution-time checks, retry safety and restart recovery.
 * **Input boundaries (`test_limits.py`):** strict account IDs, oversized/nonfinite amounts, no unintended records/timers on rejection and inclusive/exclusive UTC+5 day boundaries.
 * **UI behavior (`test_ui.cjs`, `test_analytics_ui.cjs`):** preserved form values and canonical statuses, language-aware dates/validation, hidden-field constraints, safe rendering, stale-response isolation and statistics refresh recovery. These tests execute application JavaScript with lightweight DOM adapters; browser layout is checked separately.
+* **Transfer confirmation (`test_ui.cjs`, CONF-01):** nothing is sent before confirmation, the reviewed snapshot is sent once, cancel/Escape/sign-out send nothing, scheduled details and translations, escaping of user text.
 * **Date controls (`test_date_picker.cjs`):** strict localized/ISO parsing, Gregorian leap years, minute precision, language roundtrips and results independent of four operating-system timezones. UI integration additionally checks ISO filtering/submission values and scheduling bounds.
 
 Backend verification on 25 November 2026: **64 Python tests passed**. The subsequent frontend verification passed **31 JavaScript checks**, including validation before submission, repeated edits, language changes and dynamic constraints. Browser checks covered EN/RU/KK switching and persistence, preserved form input, localized Kazakh dates, desktop/390px/320px layout widths, successful transfers, safe retries, failed transfers, scheduled cancellation and keyboard focus during polling. Two successful transfers of 100.33 and 200.67 KZT added exactly 301 KZT to the seeded 10,000 KZT total; the failed 150,000 KZT transfer and cancelled 500 KZT schedules changed neither statistics nor daily usage. The validation follow-up reproduced Russian native tooltips under KK, verified translated amount/email/password/date messages in the browser, and confirmed that correcting an amount allows a transfer again. Browser checks used a separate temporary demo database, not the user's saved balances.

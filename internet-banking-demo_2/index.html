@@ -1143,6 +1143,10 @@
   function buildTransferRequest() {
     const scheduled = $('transferMode').value === 'scheduled', recipientPhone = $('recipientPhone').value.trim();
     if (!recipientPhone && !$('recipient').value) return {error:msg('chooseRecipientError')};
+    // Once the server has accepted a reference, the form starts a new transfer; the
+    // Retry action resends the old one. A reference whose request never got an answer
+    // is kept so a resend after a network error cannot debit twice.
+    if (lastTransfer && lastTransfer.requestId === activeRequestId) activeRequestId = null;
     activeRequestId ||= makeRequestId(); $('requestId').textContent = activeRequestId;
     const body = {requestId:activeRequestId, fromAccountId:currentId, amount:$('amount').value};
     if (recipientPhone) body.recipientPhone = recipientPhone; else body.toAccountId = Number($('recipient').value);

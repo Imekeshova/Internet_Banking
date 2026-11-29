@@ -679,7 +679,7 @@ function confirmationHarness() {
   dialog.close = () => { if (!dialog.open) return; dialog.open = false; dialog.dispatchEvent({type:'close'}); };
   dialog.addEventListener('close', () => app.run('cancelConfirmation()'));
   app.get('amount').focus = () => {};
-  app.run(`globalThis.calls = []; makeRequestId = () => 'TR-' + 'A'.repeat(32); api = async (url, options = {}) => { calls.push({url, body: options.body ? JSON.parse(options.body) : null}); return url === '/api/transfers' || url === '/api/scheduled' ? {...JSON.parse(options.body), status:'Pending', to:'Amina'} : []; };
+  app.run(`globalThis.calls = []; globalThis.ids = 0; makeRequestId = () => 'TR-' + String(++ids).padStart(32, '0'); api = async (url, options = {}) => { calls.push({url, body: options.body ? JSON.parse(options.body) : null}); return url === '/api/transfers' || url === '/api/scheduled' ? {...JSON.parse(options.body), status:'Pending', to:'Amina'} : []; };
     loadAccounts = async () => {}; loadLimits = async () => {};
     accounts = [{id:1,label:'Everyday account',number:'KZ•• 1001',name:'Malika',balance:5000}]; currentId = 1;
     recipients = [{id:2,name:'<Amina>',number:'KZ•• 1042'},{id:3,name:'Dias',number:'KZ•• 2001'}]; renderRecipients();`);
@@ -768,6 +768,34 @@ test('A missing recipient is reported without opening the confirmation; sign-out
   assert.equal(dialog.open, false);
   assert.equal(app.run('pendingConfirmation'), null);
   assert.equal(calls().length, 0);
+});
+
+test('After a successful transfer, editing and sending again uses a new reference instead of a 409', async () => {
+  const {app, calls} = confirmationHarness();
+  app.get('recipient').value = '3'; app.get('amount').value = '1000';
+  app.run('openConfirmation(buildTransferRequest())');
+  await app.run('sendConfirmedTransfer()');
+  const first = calls().find(call => call.url === '/api/transfers').body.requestId;
+  app.get('amount').value = '2000';
+  app.run('openConfirmation(buildTransferRequest())');
+  const second = app.run('pendingConfirmation.body.requestId');
+  assert.notEqual(second, first, 'The confirmation must not show the already-used reference');
+  assert.ok(app.get('confirmBody').innerHTML.includes(second));
+  await app.run('sendConfirmedTransfer()');
+  const sent = calls().filter(call => call.url === '/api/transfers').map(call => call.body);
+  assert.equal(JSON.stringify(sent.map(body => [body.requestId, body.amount])), JSON.stringify([[first, '1000'], [second, '2000']]));
+  assert.equal(app.run('lastTransfer.requestId'), second, 'Retry must target the latest transfer');
+});
+
+test('After a network error, sending again keeps the same reference so it cannot debit twice', async () => {
+  const {app, calls} = confirmationHarness();
+  app.run("api = async (url, options = {}) => { calls.push({url, body: JSON.parse(options.body)}); throw new Error('Failed to fetch'); }");
+  app.get('recipient').value = '3'; app.get('amount').value = '1000';
+  app.run('openConfirmation(buildTransferRequest())');
+  await app.run('sendConfirmedTransfer()');
+  assert.equal(app.get('notice').className, 'notice show error');
+  app.run('openConfirmation(buildTransferRequest())');
+  assert.equal(app.run('pendingConfirmation.body.requestId'), calls()[0].body.requestId);
 });
 
 test('The transfer form handler only opens the confirmation and never calls the API itself', () => {

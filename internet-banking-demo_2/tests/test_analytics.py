@@ -177,7 +177,8 @@ class AnalyticsChecks(unittest.TestCase):
             self.seed(10_001)
         self.seed(20_045)
         history = invoke("GET", "/api/transfers", cookie=self.cookie)[2]
-        self.assertEqual(len(history), 50)
+        # History is no longer capped at 50 (server.py, commit 6f9819a); it lists every entry.
+        self.assertEqual(len(history), 56)
         data = self.analytics()
         self.assertEqual((data["month"]["count"], data["week"]["count"]), (56, 56))
         self.assertEqual(data["month"]["totalAmount"], 5701)

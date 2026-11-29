@@ -105,7 +105,7 @@ Monthly highlights show the **largest individual transfer**, **smallest individu
 
 Only outgoing `Completed` ledger entries count. Incoming, `Pending`, `Failed`, `Scheduled` and `Cancelled` entries do not. A scheduled transfer enters the statistics once, after successful execution. Empty totals are zero; missing highlights show a translated empty state. The initial successful demo transfer is included when it falls in the period.
 
-Statistics come from authenticated `GET /api/analytics`, over the complete ledger, independently of the history panel's latest-50 limit and its filters. The response contains `currency`, `timeZone`, `asOf`, `week` and `month`. Both periods contain inclusive `start`, exclusive `end`, `totalAmount` (KZT) and `count`. `month` also contains `largest`, `smallest` and `frequentRecipients`. No completion after `asOf` is counted.
+Statistics come from authenticated `GET /api/analytics`, over the complete ledger, independently of the history panel and its filters. The response contains `currency`, `timeZone`, `asOf`, `week` and `month`. Both periods contain inclusive `start`, exclusive `end`, `totalAmount` (KZT) and `count`. `month` also contains `largest`, `smallest` and `frequentRecipients`. No completion after `asOf` is counted.
 
 ### Completion Dates and Existing Data
 
@@ -168,7 +168,7 @@ Ordinary retries with the same reference and identical fields return the existin
 ### Implementation Decisions and Assumptions
 
 * Keep the existing Python/SQLite and single-page client for a small local coursework demo; no new service or framework is required. Translation dictionaries stay beside the interface for the team to maintain.
-* Use server-side aggregation instead of adding up visible history rows, so the latest-50 display limit cannot truncate statistics. Integer-tiyn aggregation preserves monetary precision.
+* Use server-side aggregation instead of adding up visible history rows, so history display limits or filters cannot truncate statistics. Integer-tiyn aggregation preserves monetary precision.
 * Use calendar weeks/months in UTC+5 rather than rolling 7/30-day windows, matching the agreed separate week/month totals. Highlights remain monthly.
 * Rank recipients by count rather than total amount, matching the revised requirement. Keep every tied leader rather than arbitrarily hiding one.
 * Refresh statistics with account activity. Keep the last valid result on a temporary network failure and show a translated refresh error; never substitute an error with a zero total. User data is cleared on sign-out.
@@ -199,7 +199,7 @@ node --test tests/test_ui.cjs tests/test_analytics_ui.cjs tests/test_date_picker
 * **Security, Sessions & Access Isolation (`test_09` – `test_12`, `test_24`):** Salted `PBKDF2-HMAC-SHA256` password hashing, unauthenticated rejection (`401`), CSRF enforcement (`403`), IDOR protection across user accounts, and access checks on the actual audit-log endpoint.
 * **Limits & Data-Quality Audit (`test_13` – `test_16`):** Min/max boundary checks (`100` – `1,000,000 KZT`), daily `UTC+5` limit calculation, invalid amount rejection (`E3 Validity`), and 5-minute stale `Pending` detection (`E5 Timeliness`).
 * **Database Integrity & Reconciliation (`test_17` – `test_23`):** Foreign key enforcement, `CHECK` constraints, pending recovery after restart, ledger balance conservation, `/api/next-id` format verification, and recipient privacy masking.
-* **Analytics (`test_analytics.py`):** calendar boundaries, exact totals and extrema, recipient frequency/ties, user isolation, history beyond 50 entries, immutable completion time and non-destructive migration.
+* **Analytics (`test_analytics.py`):** calendar boundaries, exact totals and extrema, recipient frequency/ties, user isolation, complete history and statistics beyond 50 entries, immutable completion time and non-destructive migration.
 * **Scheduled transfers (`test_scheduled.py`):** deferred debit, cancellation, execution-time checks, retry safety and restart recovery.
 * **Input boundaries (`test_limits.py`):** strict account IDs, oversized/nonfinite amounts, no unintended records/timers on rejection and inclusive/exclusive UTC+5 day boundaries.
 * **UI behavior (`test_ui.cjs`, `test_analytics_ui.cjs`):** preserved form values and canonical statuses, language-aware dates/validation, hidden-field constraints, safe rendering, stale-response isolation and statistics refresh recovery. These tests execute application JavaScript with lightweight DOM adapters; browser layout is checked separately.

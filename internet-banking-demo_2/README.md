@@ -22,6 +22,7 @@ internet-banking-demo_2/
 │   ├── test_analytics.py # Period boundaries, aggregation, privacy & migration
 │   ├── test_limits.py    # Invalid inputs and UTC+5 daily-limit boundaries
 │   ├── test_scheduled.py # Scheduled transfer lifecycle and recovery
+│   ├── test_fraud.py     # Suspicious-transfer detector rules and audit flags
 │   ├── test_ui.cjs       # Localization and form behavior checks
 │   ├── test_analytics_ui.cjs # Async statistics and keyboard-focus regressions
 │   └── test_date_picker.cjs # Date parsing, leap years and timezone independence
@@ -86,7 +87,8 @@ Defaults can be changed with environment variables before launching the server:
 * A retry with the same reference and identical details returns the existing transfer. Reusing the reference with changed details is rejected (`409 Conflict`). `Pending` records are resumed after a server restart.
 * Transfer references in **Recent Activity** are clickable. Selecting one opens transfer details in a pop-up dialog with the description, amount, recipient, reference, latest status, last checked time, and any failure reason or scheduled time. A fresh database is seeded with one completed ₸10,000 example and one failed ₸150,000 insufficient-funds example so both detail states can be demonstrated. Existing databases are not given extra sample transfers.
 * Choose **Schedule for later** to set a future date and time in `UTC+5` and add a reminder note such as *“Send money to Aigul for utility bills.”* Scheduled transfers appear in **Recent Activity** and can be cancelled while their status is `Scheduled`. At the scheduled time, the server checks the current balance, amount limits, and that day’s remaining limit. It executes the transfer only if all checks pass; otherwise, it marks the schedule `Failed` and records the reason. Scheduled entries resume after a server restart.
-* The **Audit Log** button appears only when signed in as `aruzhan@example.test`. Clicking it opens the log; clicking it again hides the log. The server also rejects audit-log requests from every other account. The log lists readable records for sign-in, sign-out, transfer submission, retries, transfer completion or failure, scheduled-transfer creation or cancellation, transfer detail views, and rejected transfer-limit attempts.
+* The **Audit Log** button appears only when signed in as `aruzhan@example.test`. Clicking it opens the log; clicking it again hides the log. The server also rejects audit-log requests from every other account. The log lists readable records for sign-in, sign-out, transfer submission, retries, transfer completion or failure, scheduled-transfer creation or cancellation, transfer detail views, rejected transfer-limit attempts, and transfers flagged as suspicious.
+* **Suspicious-transfer detector.** Before an ordinary transfer is saved, the server scores it from 0 to 100 using simple rules: more than 3× the customer's average non-failed transfer (+40), a large amount to a recipient the customer has never paid (+35; default threshold 100,000 KZT, set with `BANK_RISK_NEW_RECIPIENT_KZT`), and more than 5 transfers within 10 minutes (+25). The score and reasons are stored as `risk_score` / `risk_reason`, and a flagged transfer adds a *Transfer flagged as suspicious* audit event, shown in EN/RU/KK. The detector only flags: it never blocks or delays a transfer.
 
 ## Languages and Transfer Statistics
 
@@ -200,6 +202,7 @@ node --test tests/test_ui.cjs tests/test_analytics_ui.cjs tests/test_date_picker
 * **Limits & Data-Quality Audit (`test_13` – `test_16`):** Min/max boundary checks (`100` – `1,000,000 KZT`), daily `UTC+5` limit calculation, invalid amount rejection (`E3 Validity`), and 5-minute stale `Pending` detection (`E5 Timeliness`).
 * **Database Integrity & Reconciliation (`test_17` – `test_23`):** Foreign key enforcement, `CHECK` constraints, pending recovery after restart, ledger balance conservation, `/api/next-id` format verification, and recipient privacy masking.
 * **Analytics (`test_analytics.py`):** calendar boundaries, exact totals and extrema, recipient frequency/ties, user isolation, complete history and statistics beyond 50 entries, immutable completion time and non-destructive migration.
+* **Suspicious-transfer detector (`test_fraud.py`):** each rule's threshold (above 3× average, exactly 3× not flagged, new vs known recipient, burst of more than 5 transfers in 10 minutes and older transfers excluded), failed transfers not lowering the average, combined scores, the audit-log flag, and that a flagged transfer is still processed.
 * **Scheduled transfers (`test_scheduled.py`):** deferred debit, cancellation, execution-time checks, retry safety and restart recovery.
 * **Input boundaries (`test_limits.py`):** strict account IDs, oversized/nonfinite amounts, no unintended records/timers on rejection and inclusive/exclusive UTC+5 day boundaries.
 * **UI behavior (`test_ui.cjs`, `test_analytics_ui.cjs`):** preserved form values and canonical statuses, language-aware dates/validation, hidden-field constraints, safe rendering, stale-response isolation and statistics refresh recovery. These tests execute application JavaScript with lightweight DOM adapters; browser layout is checked separately.
@@ -209,6 +212,8 @@ node --test tests/test_ui.cjs tests/test_analytics_ui.cjs tests/test_date_picker
 Backend verification on 25 November 2026: **64 Python tests passed**. The subsequent frontend verification passed **31 JavaScript checks**, including validation before submission, repeated edits, language changes and dynamic constraints. Browser checks covered EN/RU/KK switching and persistence, preserved form input, localized Kazakh dates, desktop/390px/320px layout widths, successful transfers, safe retries, failed transfers, scheduled cancellation and keyboard focus during polling. Two successful transfers of 100.33 and 200.67 KZT added exactly 301 KZT to the seeded 10,000 KZT total; the failed 150,000 KZT transfer and cancelled 500 KZT schedules changed neither statistics nor daily usage. The validation follow-up reproduced Russian native tooltips under KK, verified translated amount/email/password/date messages in the browser, and confirmed that correcting an amount allows a transfer again. Browser checks used a separate temporary demo database, not the user's saved balances.
 
 Date-control follow-up on 26 November 2026: **44 JavaScript checks and the public-asset allowlist/MIME test passed**. Browser checks verified localized placeholders/months/weekdays/actions, selection and preservation across EN/RU/KK, Escape and arrow keys, history filtering/clearing, and calendar fit at 1280px, 390px and 320px. A temporary-database schedule entered as `27.11.2026 14:35` sent `2026-11-27T14:35` and was stored as `2026-11-27T09:35:00+00:00`, then cancelled.
+
+Final pre-defense verification on 29 November 2026 (current `main`): **74 Python tests passed** (including 10 fraud-detector tests) and **61 JavaScript checks passed**. Browser checks on a fresh temporary database covered sign-in (seeded balance 90,000 KZT), the transfer confirmation dialog, a 95,000 KZT transfer that failed for insufficient funds and was flagged as suspicious without changing the balance, a completed 500 KZT transfer, a second transfer after a completed one using a new reference, a safe retry without a second debit, a scheduled 700 KZT transfer cancelled without a balance change, the audit log in EN/RU/KK, and Statistics in KK (10,500 KZT and 2 transfers; failed and cancelled entries excluded). No browser console errors were reported.
 
 ## Security, Privacy & Ethics Compliance
 
@@ -231,7 +236,7 @@ The demo is intentionally a small, local system. The table below shows how curre
 | **Encrypted PIN entry (PCI-PTS)** | Protects PIN capture at physical terminals | Proposed (terminal architecture) |
 | **Idempotent APIs / event-style processing** | Safe retries and no double charges via `request_id` and a background worker | **Implemented** (`server.py`, `test_05` – `test_08`) |
 | **Automated data-quality monitoring** | Detects stale `Pending` transfers (E5) and balance drift via ledger reconciliation | **Implemented** (`test_16`, `test_20`) |
-| **AI-assisted fraud detection** | Flag unusual amounts, frequency or recipients using the audit log as input | Proposed |
+| **Fraud detection** | Flag unusual amounts, frequency or recipients before money moves | **Implemented** as rule-based risk scoring (`assess_risk` in `server.py`, `test_fraud.py`); an AI/machine-learning model trained on the ledger and audit log is Proposed |
 | **Open banking APIs** | Controlled third-party access to account data with customer consent | Proposed |
 
 ## Business/IT Strategy: Planning & Implementation

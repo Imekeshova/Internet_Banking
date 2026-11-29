@@ -179,6 +179,11 @@
     "optional": "(optional)",
     "descriptionPlaceholder": "For example: send money to Aigul for utility bills",
     "sendTransfer": "Send transfer",
+    "auditFlagged": "Transfer flagged as suspicious",
+    "auditRiskDetails": "Risk score {score}/100: {reasons}.",
+    "riskAverage": "Amount is {ratio}x the customer's average of {amount}",
+    "riskNewRecipient": "Large amount ({amount}) to a new recipient",
+    "riskBurst": "More than {count} transfers in {minutes} minutes",
     "confirmTransferTitle": "Check your transfer",
     "confirmScheduleTitle": "Check your scheduled transfer",
     "confirmTransferHint": "Nothing has been sent yet. Make sure the details are correct.",
@@ -451,6 +456,11 @@
     "optional": "(необязательно)",
     "descriptionPlaceholder": "Например: отправить Айгуль деньги за коммунальные услуги",
     "sendTransfer": "Отправить перевод",
+    "auditFlagged": "Перевод помечен как подозрительный",
+    "auditRiskDetails": "Оценка риска {score}/100: {reasons}.",
+    "riskAverage": "Сумма в {ratio} раза больше средней суммы клиента ({amount})",
+    "riskNewRecipient": "Крупная сумма ({amount}) новому получателю",
+    "riskBurst": "Более {count} переводов за {minutes} минут",
     "confirmTransferTitle": "Проверьте перевод",
     "confirmScheduleTitle": "Проверьте запланированный перевод",
     "confirmTransferHint": "Перевод ещё не отправлен. Убедитесь, что данные верны.",
@@ -723,6 +733,11 @@
     "optional": "(міндетті емес)",
     "descriptionPlaceholder": "Мысалы: Айгүлге коммуналдық қызметтер үшін ақша жіберу",
     "sendTransfer": "Аударымды жіберу",
+    "auditFlagged": "Аударым күдікті деп белгіленді",
+    "auditRiskDetails": "Тәуекел бағасы {score}/100: {reasons}.",
+    "riskAverage": "Сома клиенттің орташа сомасынан ({amount}) {ratio} есе көп",
+    "riskNewRecipient": "Жаңа алушыға үлкен сома ({amount})",
+    "riskBurst": "{minutes} минутта {count} аударымнан көп",
     "confirmTransferTitle": "Аударымды тексеріңіз",
     "confirmScheduleTitle": "Жоспарланған аударымды тексеріңіз",
     "confirmTransferHint": "Аударым әлі жіберілген жоқ. Деректердің дұрыс екеніне көз жеткізіңіз.",
@@ -1057,7 +1072,7 @@
     if (selectedTransferDetails) { selectedTransferDetails = historyEntries.find(entry => entry.requestId === selectedTransferDetails.requestId) || selectedTransferDetails; renderDetails(); }
     for (const id of notices.keys()) renderNotice($(id));
   }
-  const AUDIT_ACTIONS = {'Transfer failed':'auditTransferFailed','Transfer completed':'auditTransferCompleted','Scheduled transfer failed':'auditScheduledFailed','Scheduled transfer completed':'auditScheduledCompleted','Transfer details viewed':'auditDetailsViewed','User signed out':'auditSignedOut','Scheduled transfer cancelled':'auditCancelled','Transfer retry received':'auditRetry','Transfer rejected':'auditRejected','Transfer submitted':'auditSubmitted','Scheduled transfer created':'auditScheduledCreated','Password changed':'auditPasswordChanged','Account registered':'auditRegistered','User signed in':'auditSignedIn'};
+  const AUDIT_ACTIONS = {'Transfer failed':'auditTransferFailed','Transfer completed':'auditTransferCompleted','Scheduled transfer failed':'auditScheduledFailed','Scheduled transfer completed':'auditScheduledCompleted','Transfer details viewed':'auditDetailsViewed','User signed out':'auditSignedOut','Scheduled transfer cancelled':'auditCancelled','Transfer retry received':'auditRetry','Transfer rejected':'auditRejected','Transfer submitted':'auditSubmitted','Scheduled transfer created':'auditScheduledCreated','Transfer flagged as suspicious':'auditFlagged','Password changed':'auditPasswordChanged','Account registered':'auditRegistered','User signed in':'auditSignedIn'};
   function auditDetails(value) {
     let match; const text = String(value || ''), amount = raw => money(Number(raw.replaceAll(',', '')));
     if ((match = text.match(/^([\d,.]+) KZT was not sent: (.+)\.$/))) return t('auditNotSent', {amount:amount(match[1]), reason:systemText(match[2])});
@@ -1075,6 +1090,15 @@
     if ((match = text.match(/^(.+) changed the account password\. All active sessions were signed out\.$/))) return t('auditPasswordDetails', {name:match[1]});
     if ((match = text.match(/^(.+) account registered\.$/))) return t('auditUserRegistered', {name:match[1]});
     if ((match = text.match(/^(.+) user signed in\.$/))) return t('auditUserIn', {name:match[1]});
+    if ((match = text.match(/^Risk score (\d+)\/100: (.+)\.$/))) return t('auditRiskDetails', {score:match[1], reasons:match[2].split('; ').map(riskReason).join('; ')});
+    return text;
+  }
+  // Reasons written by the suspicious-transfer detector (server.py assess_risk); unknown text stays as written.
+  function riskReason(text) {
+    let match; const amount = raw => money(Number(raw.replaceAll(',', '')));
+    if ((match = text.match(/^Amount is ([\d.]+)x the customer's average of ([\d,.]+) KZT$/))) return t('riskAverage', {ratio:new Intl.NumberFormat(LOCALES[language]).format(Number(match[1])), amount:amount(match[2])});
+    if ((match = text.match(/^Large amount \(([\d,.]+) KZT\) to a new recipient$/))) return t('riskNewRecipient', {amount:amount(match[1])});
+    if ((match = text.match(/^More than (\d+) transfers in (\d+) minutes$/))) return t('riskBurst', {count:match[1], minutes:match[2]});
     return text;
   }
   function renderAudit() {

@@ -805,3 +805,20 @@ test('The transfer form handler only opens the confirmation and never calls the 
   assert.doesNotMatch(handler[1], /\bapi\(/);
   assert.match(html, /\$\('confirmTransfer'\)\.onclick = sendConfirmedTransfer/);
 });
+
+test('Suspicious-transfer audit events are translated in every language without losing values', () => {
+  const app = appHarness();
+  const details = "Risk score 100/100: Amount is 9.5x the customer's average of 10,000.00 KZT; Large amount (150,000.00 KZT) to a new recipient; More than 5 transfers in 10 minutes.";
+  for (const language of ['en', 'ru', 'kk']) {
+    app.run(`language = '${language}'`);
+    const rendered = app.run(`auditDetails(${JSON.stringify(details)})`);
+    assert.ok(rendered.includes('100/100'), `${language}: score missing`);
+    assert.ok(rendered.includes(app.run('money(10000)')) && rendered.includes(app.run('money(150000)')), `${language}: amounts missing`);
+    assert.ok(rendered.includes(app.run("new Intl.NumberFormat(LOCALES[language]).format(9.5)")), `${language}: ratio missing`);
+    assert.ok(rendered.includes('5') && rendered.includes('10'), `${language}: burst limits missing`);
+    if (language !== 'en') assert.doesNotMatch(rendered, /Risk score|average|new recipient|transfers in/, `${language}: English text left`);
+    assert.equal(app.run("AUDIT_ACTIONS['Transfer flagged as suspicious']"), 'auditFlagged');
+  }
+  app.run("language = 'ru'");
+  assert.equal(app.run("riskReason('Some future rule')"), 'Some future rule', 'Unknown reasons must stay readable');
+});

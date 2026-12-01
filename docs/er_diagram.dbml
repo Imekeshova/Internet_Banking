@@ -1,0 +1,235 @@
+
+Project Northstar_Bank {
+  database_type: 'SQLite'
+  Note: 'Based on src/server.py: init_db() and database migrations'
+}
+
+// 1. USERS
+Table users {
+  id integer [pk, increment]
+  full_name text [not null]
+  email text [not null, unique, note: 'COLLATE NOCASE']
+  phone_number text [note: 'Partial unique index: WHERE phone_number IS NOT NULL']
+  password_hash text [not null]
+  role text [not null, default: 'customer', note: "CHECK: role IN ('customer','admin')"]
+  created_at text [not null]
+
+  indexes {
+    (phone_number) [unique, name: 'users_phone_unique']
+  }
+}
+
+// 2. CUSTOMERS
+Table customers {
+  id integer [pk]
+  name text [not null]
+  account_number text [not null, unique]
+}
+
+// 3. ACCOUNTS
+Table accounts {
+  id integer [pk]
+  customer_id integer [not null]
+  label text [not null]
+  balance_cents integer [not null, note: 'CHECK: balance_cents >= 0']
+  owner_user_id integer
+  card_number text [note: 'Added by migration; partial unique index WHERE card_number IS NOT NULL']
+
+  indexes {
+    (card_number) [unique, name: 'accounts_card_unique']
+  }
+}
+
+// 4. TRANSFERS
+Table transfers {
+  request_id text [pk]
+  sender_account_id integer [not null]
+  recipient_account_id integer [not null]
+  amount_cents integer [not null, note: 'CHECK: amount_cents > 0']
+  status text [not null, note: "CHECK: status IN ('Pending','Completed','Failed')"]
+  created_at text [not null]
+  checked_at text [not null]
+  completed_at text
+  failure_reason text
+  description text [not null, default: '']
+  scheduled_for text
+  risk_score integer [not null, default: 0, note: 'Added by migration']
+  risk_reason text [not null, default: '', note: 'Added by migration']
+
+  indexes {
+    (sender_account_id, created_at) [name: 'transfers_sender_created']
+    (recipient_account_id, created_at) [name: 'transfers_recipient_created']
+    (sender_account_id, completed_at) [name: 'transfers_sender_completed']
+  }
+}
+
+// 5. REQUEST IDS
+Table request_ids {
+  request_id text [pk]
+  reserved_at text [not null]
+}
+
+// 6. SCHEDULED TRANSFERS
+Table scheduled_transfers {
+  request_id text [pk]
+  user_id integer [not null]
+  sender_account_id integer [not null]
+  recipient_account_id integer [not null]
+  amount_cents integer [not null, note: 'CHECK: amount_cents > 0']
+  scheduled_for text [not null]
+  reminder_note text [not null, default: '']
+  status text [not null, note: "CHECK: status IN ('Scheduled','Cancelled','Completed','Failed')"]
+  failure_reason text
+  created_at text [not null]
+  updated_at text [not null]
+
+  indexes {
+    (status, scheduled_for) [name: 'scheduled_due']
+  }
+}
+
+// 7. AUDIT LOGS
+Table audit_logs {
+  id integer [pk, increment]
+  actor_user_id integer
+  action text [not null]
+  entity_type text [not null]
+  entity_id text [not null]
+  details text [not null]
+  created_at text [not null]
+
+  indexes {
+    (actor_user_id, created_at) [name: 'audit_by_actor']
+  }
+}
+
+// 8. APP META
+Table app_meta {
+  key text [pk]
+  value text [not null]
+}
+
+// 9. SESSIONS
+Table sessions {
+  session_id text [pk]
+  user_id integer [not null]
+  csrf_token text [not null]
+  expires_at integer [not null]
+
+  indexes {
+    (expires_at) [name: 'sessions_expiry']
+  }
+}
+
+// 10. PASSWORD RESET TOKENS
+Table password_reset_tokens {
+  id integer [pk, increment]
+  user_id integer [not null]
+  token_hash text [not null, unique]
+  created_at integer [not null]
+  expires_at integer [not null]
+  used_at integer
+
+  indexes {
+    (user_id, expires_at) [name: 'password_reset_by_user']
+  }
+}
+
+// 11. PASSWORD RESET ATTEMPTS
+Table password_reset_attempts {
+  id integer [pk, increment]
+  email_key text [not null]
+  ip_key text [not null]
+  requested_at integer [not null]
+
+  indexes {
+    (email_key, requested_at) [name: 'password_reset_attempt_email']
+    (ip_key, requested_at) [name: 'password_reset_attempt_ip']
+  }
+}
+
+// 12. LOGIN ATTEMPTS
+Table login_attempts {
+  id integer [pk, increment]
+  email_key text [not null]
+  ip_key text [not null]
+  attempted_at integer [not null]
+
+  indexes {
+    (email_key, attempted_at) [name: 'login_attempt_email']
+    (ip_key, attempted_at) [name: 'login_attempt_ip']
+  }
+
+  Note: 'Keyed email and IP hashes; no foreign keys'
+}
+
+// 13. DEPOSITS
+Table deposits {
+  id integer [pk, increment]
+  request_id text [not null, unique]
+  user_id integer [not null]
+  account_id integer [not null]
+  principal_cents integer [not null, note: 'CHECK: principal_cents > 0']
+  rate_bps integer [not null, note: 'CHECK: rate_bps > 0']
+  term_months integer [not null, note: 'CHECK: term_months IN (3,6,12)']
+  status text [not null, note: "CHECK: status IN ('Active','Closed')"]
+  opened_at text [not null]
+  matures_at text [not null]
+  closed_at text
+  payout_cents integer [note: 'CHECK: payout_cents IS NULL OR payout_cents >= 0']
+
+  indexes {
+    (user_id, opened_at) [name: 'deposits_by_user']
+  }
+}
+
+// 14. LEDGER ENTRIES
+Table ledger_entries {
+  id integer [pk, increment]
+  account_id integer [not null]
+  amount_cents integer [not null]
+  entry_type text [not null, note: "CHECK: entry_type IN ('opening','transfer_in','transfer_out','deposit_open','deposit_close')"]
+  transfer_id text [note: 'ON DELETE SET NULL']
+  created_at text [not null]
+
+  indexes {
+    (account_id) [unique, name: 'ledger_one_opening', note: "Partial: WHERE entry_type = 'opening'"]
+    (transfer_id, account_id, entry_type) [unique, name: 'ledger_transfer_once']
+    (account_id, created_at) [name: 'ledger_by_account']
+  }
+
+  Note: 'Signed balance history. Additional CHECK controls amount sign according to entry_type.'
+}
+
+// FOREIGN KEY RELATIONSHIPS
+
+// Customers and accounts
+Ref: customers.id < accounts.customer_id
+
+// User ownership
+Ref: users.id < accounts.owner_user_id
+
+// Transfers
+Ref: accounts.id < transfers.sender_account_id
+Ref: accounts.id < transfers.recipient_account_id
+
+// Scheduled transfers
+Ref: users.id < scheduled_transfers.user_id
+Ref: accounts.id < scheduled_transfers.sender_account_id
+Ref: accounts.id < scheduled_transfers.recipient_account_id
+
+// Financial ledger
+Ref: accounts.id < ledger_entries.account_id
+Ref: transfers.request_id < ledger_entries.transfer_id [delete: set null]
+
+// Deposits
+Ref: users.id < deposits.user_id
+Ref: accounts.id < deposits.account_id
+
+// Sessions and security
+Ref: users.id < sessions.user_id [delete: cascade]
+Ref: users.id < password_reset_tokens.user_id [delete: cascade]
+
+// Audit
+Ref: users.id < audit_logs.actor_user_id
+

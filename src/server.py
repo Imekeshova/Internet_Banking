@@ -4,6 +4,7 @@ import base64
 import html
 import hashlib
 import hmac
+import ipaddress
 import json
 import os
 import re
@@ -45,6 +46,11 @@ DB_LOCK = threading.Lock()
 PASSWORD_RESET_TTL_SECONDS = 30 * 60
 PASSWORD_RESET_RATE_LIMIT = 5
 PASSWORD_RESET_RATE_KEY = os.environ.get("BANK_RESET_RATE_KEY", "").encode() or secrets.token_bytes(32)
+LOGIN_FAILURE_LIMIT = 5
+LOGIN_FAILURE_WINDOW_SECONDS = 15 * 60
+# How many reverse proxies in front of the server append to X-Forwarded-For. 0 ignores the header,
+# because a direct client could write any address in it.
+TRUSTED_PROXY_HOPS = int(os.environ.get("BANK_TRUSTED_PROXY_HOPS", "0"))
 
 
 def password_reset_mail_config() -> dict | None:
@@ -281,6 +287,14 @@ def init_db() -> None:
             ip_key TEXT NOT NULL,
             requested_at INTEGER NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS login_attempts (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            email_key TEXT NOT NULL,
+            ip_key TEXT NOT NULL,
+            attempted_at INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS login_attempt_email ON login_attempts(email_key,attempted_at);
+        CREATE INDEX IF NOT EXISTS login_attempt_ip ON login_attempts(ip_key,attempted_at);
         CREATE TABLE IF NOT EXISTS deposits (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             request_id TEXT NOT NULL UNIQUE,
@@ -443,6 +457,24 @@ def insert_audit(db: sqlite3.Connection, actor_user_id: int | None, action: str,
                  entity_type: str, entity_id: str, details: str) -> None:
     db.execute("INSERT INTO audit_logs(actor_user_id,action,entity_type,entity_id,details,created_at) VALUES(?,?,?,?,?,?)",
                (actor_user_id, action, entity_type, entity_id, details, now()))
+
+
+def login_attempt_keys(email: str, ip: str) -> tuple[str, str]:
+    """Keyed hashes, so the attempts table stores neither email addresses nor IP addresses."""
+    return tuple(hmac.new(PASSWORD_RESET_RATE_KEY, f"login-{kind}:{value}".encode(), hashlib.sha256).hexdigest()
+                 for kind, value in (("email", email), ("ip", ip)))
+
+
+def login_wait_seconds(db: sqlite3.Connection, email_key: str, ip_key: str, current_time: int) -> int:
+    """Seconds until sign-in is allowed again for this email and IP address; 0 when it is allowed now."""
+    since, wait = current_time - LOGIN_FAILURE_WINDOW_SECONDS, 0
+    for column, key in (("email_key", email_key), ("ip_key", ip_key)):
+        # The limit is lifted when the LIMIT-th newest failure leaves the window.
+        row = db.execute(f"""SELECT attempted_at FROM login_attempts WHERE {column}=? AND attempted_at>?
+            ORDER BY attempted_at DESC,id DESC LIMIT 1 OFFSET ?""", (key, since, LOGIN_FAILURE_LIMIT - 1)).fetchone()
+        if row:
+            wait = max(wait, row["attempted_at"] + LOGIN_FAILURE_WINDOW_SECONDS - current_time)
+    return wait
 
 
 # Suspicious-transfer detector: statistics and rules only. It flags, never blocks.
@@ -1697,6 +1729,21 @@ class Handler(BaseHTTPRequestHandler):
             db.commit()
         self.send_json(200, {"ok": True, "message": "Password changed. Please sign in with your new password."})
 
+    def client_ip(self) -> str:
+        """The connecting address, or the one reported by the configured number of trusted proxies."""
+        if TRUSTED_PROXY_HOPS > 0:
+            forwarded = self.headers.get("X-Forwarded-For", "").split(",")
+            if len(forwarded) >= TRUSTED_PROXY_HOPS:
+                try:
+                    return str(ipaddress.ip_address(forwarded[-TRUSTED_PROXY_HOPS].strip()))
+                except ValueError:
+                    pass
+        return str(self.client_address[0])
+
+    def reject_blocked_login(self, wait: int) -> None:
+        self.send_json(429, {"error": f"Too many failed sign-in attempts. Try again in {(wait + 59) // 60} min"},
+                       [("Retry-After", str(wait))])
+
     def auth_post(self, path: str) -> None:
         try:
             payload = self.read_json()
@@ -1744,11 +1791,29 @@ class Handler(BaseHTTPRequestHandler):
                                         (cust, "Everyday account", 0, user_id, new_card_number(db))).lastrowid
                 add_ledger_entry(db, account_id, 0, "opening")
             else:
+                current_time = int(datetime.now(timezone.utc).timestamp())
+                email_key, ip_key = login_attempt_keys(email, self.client_ip())
+                wait = login_wait_seconds(db, email_key, ip_key, current_time)
+                if wait:  # checked before the password, so a blocked guess reveals nothing
+                    db.rollback()
+                    self.reject_blocked_login(wait)
+                    return
                 found = db.execute("SELECT * FROM users WHERE email=? COLLATE NOCASE", (email,)).fetchone()
                 if not found or not verify_password(password, found["password_hash"]):
-                    db.rollback()
+                    db.execute("DELETE FROM login_attempts WHERE attempted_at<=?", (current_time - LOGIN_FAILURE_WINDOW_SECONDS,))
+                    db.execute("INSERT INTO login_attempts(email_key,ip_key,attempted_at) VALUES(?,?,?)",
+                               (email_key, ip_key, current_time))
+                    if login_wait_seconds(db, email_key, ip_key, current_time):
+                        insert_audit(db, found["id"] if found else None, "Sign-in blocked", "user",
+                                     str(found["id"]) if found else "unknown",
+                                     f"Sign-in was blocked for {LOGIN_FAILURE_WINDOW_SECONDS // 60} minutes after "
+                                     f"{LOGIN_FAILURE_LIMIT} failed attempts.")
+                    db.commit()
                     self.send_json(401, {"error": "Email or password is incorrect"})
                     return
+                # Only this email's failures are forgotten: signing in to one account
+                # must not reset the count of guesses made against others from the same IP.
+                db.execute("DELETE FROM login_attempts WHERE email_key=?", (email_key,))
                 user_id = found["id"]
             db.execute("DELETE FROM sessions WHERE user_id=?", (user_id,))
             sid, csrf = create_session(db, user_id)

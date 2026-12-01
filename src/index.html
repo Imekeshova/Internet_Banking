@@ -350,6 +350,9 @@
     "invalidDetails": "Invalid details",
     "emailExists": "An account with this email already exists",
     "wrongPassword": "Email or password is incorrect",
+    "loginBlocked": "Too many failed sign-in attempts. Try again in {minutes} min.",
+    "auditLoginBlocked": "Sign-in blocked",
+    "auditLoginBlockedDetails": "Sign-in was blocked for {minutes} minutes after {count} failed attempts.",
     "insufficientFunds": "Insufficient funds",
     "unavailableAccount": "Account is no longer available",
     "amountBelow": "Amount is below the minimum transfer limit",
@@ -650,6 +653,9 @@
     "invalidDetails": "Некорректные данные",
     "emailExists": "Аккаунт с этой почтой уже существует",
     "wrongPassword": "Неверная почта или пароль",
+    "loginBlocked": "Слишком много неудачных попыток входа. Повторите через {minutes} мин.",
+    "auditLoginBlocked": "Вход заблокирован",
+    "auditLoginBlockedDetails": "Вход заблокирован на {minutes} мин. после неудачных попыток: {count}.",
     "insufficientFunds": "Недостаточно средств",
     "unavailableAccount": "Счёт больше недоступен",
     "amountBelow": "Сумма меньше минимального лимита перевода",
@@ -950,6 +956,9 @@
     "invalidDetails": "Жарамсыз деректер",
     "emailExists": "Бұл поштамен тіркелгі бұрыннан бар",
     "wrongPassword": "Пошта немесе құпиясөз қате",
+    "loginBlocked": "Кіру әрекеттері тым көп рет сәтсіз болды. {minutes} минуттан кейін қайталап көріңіз.",
+    "auditLoginBlocked": "Кіру бұғатталды",
+    "auditLoginBlockedDetails": "Сәтсіз әрекеттерден кейін ({count}) кіру {minutes} минутқа бұғатталды.",
     "insufficientFunds": "Қаражат жеткіліксіз",
     "unavailableAccount": "Шот енді қолжетімді емес",
     "amountBelow": "Сома аударымның ең аз лимитінен төмен",
@@ -1031,6 +1040,7 @@
     if ((match = text.match(/^Maximum per transfer is ([\d,.]+) KZT$/))) return t('maximumTransfer', {amount:amount(match[1])});
     if ((match = text.match(/^Daily transfer limit is ([\d,.]+) KZT\. Remaining today: ([\d,.]+) KZT$/))) return t('dailyExceeded', {limit:amount(match[1]), remaining:amount(match[2])});
     if ((match = text.match(/^This transfer is already (\w+) and cannot be cancelled$/))) return t('cannotCancel', {status:statusText(match[1])});
+    if ((match = text.match(/^Too many failed sign-in attempts\. Try again in (\d+) min$/))) return t('loginBlocked', {minutes:match[1]});
     if (['Failed to fetch','Load failed','NetworkError when attempting to fetch resource.'].includes(text)) return t('networkError');
     return text || t('requestFailed');
   }
@@ -1208,7 +1218,7 @@
     if (selectedTransferDetails) { selectedTransferDetails = historyEntries.find(entry => entry.requestId === selectedTransferDetails.requestId) || selectedTransferDetails; renderDetails(); }
     for (const id of notices.keys()) renderNotice($(id));
   }
-  const AUDIT_ACTIONS = {'Transfer failed':'auditTransferFailed','Transfer completed':'auditTransferCompleted','Scheduled transfer failed':'auditScheduledFailed','Scheduled transfer completed':'auditScheduledCompleted','Transfer details viewed':'auditDetailsViewed','User signed out':'auditSignedOut','Scheduled transfer cancelled':'auditCancelled','Transfer retry received':'auditRetry','Transfer rejected':'auditRejected','Transfer submitted':'auditSubmitted','Scheduled transfer created':'auditScheduledCreated','Transfer flagged as suspicious':'auditFlagged','Password changed':'auditPasswordChanged','Account registered':'auditRegistered','User signed in':'auditSignedIn','Deposit opened':'auditDepositOpened','Deposit closed':'auditDepositClosed'};
+  const AUDIT_ACTIONS = {'Transfer failed':'auditTransferFailed','Transfer completed':'auditTransferCompleted','Scheduled transfer failed':'auditScheduledFailed','Scheduled transfer completed':'auditScheduledCompleted','Transfer details viewed':'auditDetailsViewed','User signed out':'auditSignedOut','Scheduled transfer cancelled':'auditCancelled','Transfer retry received':'auditRetry','Transfer rejected':'auditRejected','Transfer submitted':'auditSubmitted','Scheduled transfer created':'auditScheduledCreated','Transfer flagged as suspicious':'auditFlagged','Password changed':'auditPasswordChanged','Account registered':'auditRegistered','User signed in':'auditSignedIn','Sign-in blocked':'auditLoginBlocked','Deposit opened':'auditDepositOpened','Deposit closed':'auditDepositClosed'};
   function auditDetails(value) {
     let match; const text = String(value || ''), amount = raw => money(Number(raw.replaceAll(',', '')));
     if ((match = text.match(/^([\d,.]+) KZT was not sent: (.+)\.$/))) return t('auditNotSent', {amount:amount(match[1]), reason:systemText(match[2])});
@@ -1225,6 +1235,7 @@
     if ((match = text.match(/^Scheduled ([\d,.]+) KZT for (.+?)\. Reminder: ([\s\S]*)\.$/))) return t('auditScheduled', {amount:amount(match[1]), date:date(match[2].replace(' UTC+5', '+05:00').replace(' ', 'T')), reminder:match[3] === 'No reminder note' ? t('noReminder') : match[3]});
     if ((match = text.match(/^(.+) changed the account password\. All active sessions were signed out\.$/))) return t('auditPasswordDetails', {name:match[1]});
     if ((match = text.match(/^(.+) account registered\.$/))) return t('auditUserRegistered', {name:match[1]});
+    if ((match = text.match(/^Sign-in was blocked for (\d+) minutes after (\d+) failed attempts\.$/))) return t('auditLoginBlockedDetails', {minutes:match[1], count:match[2]});
     if ((match = text.match(/^(.+) user signed in\.$/))) return t('auditUserIn', {name:match[1]});
     if ((match = text.match(/^Opened a (\d+)-month deposit of ([\d,.]+) KZT at ([\d.]+)% per year\.$/))) return t('auditDepositOpenedDetails', {months:match[1], amount:amount(match[2]), rate:new Intl.NumberFormat(LOCALES[language], {style:'percent', minimumFractionDigits:1, maximumFractionDigits:2}).format(Number(match[3]) / 100)});
     if ((match = text.match(/^Closed deposit early; ([\d,.]+) KZT was returned without interest\.$/))) return t('auditDepositClosedEarly', {amount:amount(match[1])});

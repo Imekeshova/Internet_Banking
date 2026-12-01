@@ -29,6 +29,7 @@ class TransferValidationChecks(unittest.TestCase):
         server.init_db()
         with server.connect() as db:
             db.execute("DELETE FROM transfers")
+            db.execute("DELETE FROM scheduled_transfers")
         code, headers, data = invoke("POST", "/api/login", {
             "email": ARUZHAN, "password": "DemoPass!23",
         })

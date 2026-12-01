@@ -48,7 +48,8 @@ class CardTransferChecks(unittest.TestCase):
         with server.connect() as db:
             users = db.execute("SELECT email,phone_number FROM users ORDER BY id").fetchall()
             cards = [row[0] for row in db.execute("SELECT card_number FROM accounts")]
-        self.assertEqual([u["phone_number"] for u in users], ["+77011001042", "+77012008821", "+77013003307"])
+        self.assertEqual([u["phone_number"] for u in users[:3]], ["+77011001042", "+77012008821", "+77013003307"])
+        self.assertEqual(len({u["phone_number"] for u in users} - {None}), len(users))
         self.assertTrue(all(card and len(card) == 16 and card.isdigit() for card in cards))
         self.assertEqual(len(set(cards)), len(cards))
 

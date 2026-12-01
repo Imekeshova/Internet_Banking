@@ -48,6 +48,7 @@ class ScheduledTransferChecks(unittest.TestCase):
         server.init_db()
         with server.connect() as db:
             db.execute("DELETE FROM transfers")
+            db.execute("DELETE FROM scheduled_transfers")
             db.execute("UPDATE accounts SET balance_cents=10000000 WHERE id=1")
             db.execute("UPDATE accounts SET balance_cents=2500000 WHERE id=2")
             db.execute("UPDATE accounts SET balance_cents=7500000 WHERE id=3")
@@ -211,11 +212,12 @@ class ScheduledTransferChecks(unittest.TestCase):
         self.assertEqual(self.scheduled_row()["status"], "Scheduled")
 
     def test_success_moves_balances_and_creates_one_completed_ledger_entry(self):
+        before = self.balances()
         self.assertEqual(self.schedule(amount="1000.25")[0], 201)
         self.process_due()
         row = self.scheduled_row()
         self.assertEqual((row["status"], row["failure_reason"]), ("Completed", None))
-        self.assertEqual(self.balances(), {1: 9_899_975, 2: 2_600_025, 3: 7_500_000})
+        self.assertEqual(self.balances(), {**before, 1: 9_899_975, 2: 2_600_025, 3: 7_500_000})
         ledger = self.ledger_rows(1)
         self.assertEqual(len(ledger), 1)
         self.assertEqual((ledger[0]["request_id"], ledger[0]["status"]), (row["request_id"], "Completed"))
@@ -272,9 +274,9 @@ class ScheduledTransferChecks(unittest.TestCase):
     def test_execution_rechecks_daily_quota_across_all_owned_accounts(self):
         self.assertEqual(self.schedule()[0], 201)
         with server.connect() as db:
-            db.execute("INSERT INTO accounts(id,customer_id,label,balance_cents,owner_user_id) VALUES(4,1,'Savings',0,1)")
+            db.execute("INSERT INTO accounts(id,customer_id,label,balance_cents,owner_user_id) VALUES(900,1,'Savings',0,1)")
         # This spending happened after the scheduled instruction was created.
-        self.seed_ledger(90, 1_999_500, "Pending", sender=4)
+        self.seed_ledger(90, 1_999_500, "Pending", sender=900)
         before = self.balances()
         self.process_due()
         self.assert_failed_without_movement(1, before, "Daily transfer limit")

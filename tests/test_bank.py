@@ -354,6 +354,8 @@ class BankSystemChecks(unittest.TestCase):
     def test_20_ledger_reconciliation_per_account_and_total(self):
         """balance == opening + sum(Completed in) - sum(Completed out) for every account; total conserved."""
         opening = {1: 100_000 * KZT, 2: 25_000 * KZT, 3: 75_000 * KZT}
+        with server.connect() as db:
+            total = db.execute("SELECT SUM(balance_cents) FROM accounts").fetchone()[0]
         aru, dias = self.login(ARUZHAN), self.login(DIAS)
         plan = [(aru, "A1", 1, 3, 15_000), (aru, "A2", 1, 2, 4_000), (dias, "A3", 2, 1, 900_000),  # last one fails
                 (dias, "A4", 2, 3, 1_000)]
@@ -369,7 +371,8 @@ class BankSystemChecks(unittest.TestCase):
                 out = db.execute("SELECT COALESCE(SUM(amount_cents),0) FROM transfers WHERE status='Completed' "
                                  "AND sender_account_id=?", (acc,)).fetchone()[0]
                 self.assertEqual(self.balance(acc), start + inc - out, f"account {acc} does not reconcile")
-            self.assertEqual(db.execute("SELECT SUM(balance_cents) FROM accounts").fetchone()[0], sum(opening.values()))
+            self.assertEqual(db.execute("SELECT SUM(balance_cents) FROM accounts WHERE id IN (1,2,3)").fetchone()[0], sum(opening.values()))
+            self.assertEqual(db.execute("SELECT SUM(balance_cents) FROM accounts").fetchone()[0], total)
 
     def test_21_next_id_matches_accepted_reference_format(self):
         """/api/next-id returns TR-<32 hex> matching POST /api/transfers format."""

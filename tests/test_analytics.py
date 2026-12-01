@@ -26,6 +26,7 @@ class AnalyticsChecks(unittest.TestCase):
         server.init_db()
         with server.connect() as db:
             db.execute("DELETE FROM transfers")
+            db.execute("DELETE FROM scheduled_transfers")
             db.execute("DELETE FROM audit_logs")
             db.execute("UPDATE accounts SET balance_cents=10000000 WHERE id=1")
         self.cookie, self.csrf = self.login("aruzhan@example.test")
@@ -161,8 +162,8 @@ class AnalyticsChecks(unittest.TestCase):
         self.seed(40_000, status="Pending")
         self.seed(50_000, status="Failed")
         with server.connect() as db:
-            db.execute("INSERT INTO accounts(id,customer_id,label,balance_cents,owner_user_id) VALUES(4,1,'Second',0,1)")
-        self.seed(20_067, sender=4)
+            db.execute("INSERT INTO accounts(id,customer_id,label,balance_cents,owner_user_id) VALUES(900,1,'Second',0,1)")
+        self.seed(20_067, sender=900)
         data = self.analytics(path="/api/analytics?userId=2&accountId=2")
         self.assertEqual((data["month"]["count"], data["month"]["totalAmount"]), (2, 301))
         encoded = json.dumps(data)
@@ -187,9 +188,9 @@ class AnalyticsChecks(unittest.TestCase):
 
     def test_frequency_groups_recipient_person_and_returns_all_tied_leaders(self):
         with server.connect() as db:
-            db.execute("INSERT INTO accounts(id,customer_id,label,balance_cents,owner_user_id) VALUES(4,2,'Second',0,2)")
+            db.execute("INSERT INTO accounts(id,customer_id,label,balance_cents,owner_user_id) VALUES(900,2,'Second',0,2)")
         self.seed(10_000, recipient=2)
-        self.seed(20_000, recipient=4)
+        self.seed(20_000, recipient=900)
         self.seed(900_000, recipient=3)
         month = self.analytics()["month"]
         self.assertEqual(month["largest"]["recipient"], "Amina K.")

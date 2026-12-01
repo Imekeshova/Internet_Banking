@@ -21,6 +21,7 @@
     @media(max-width:820px){.layout>div:first-child{display:contents}.layout .balance-card{order:1}.layout .transfer-card{order:2}.layout .history{order:3;margin-top:0}}
   </style>
   <link rel="stylesheet" href="/analytics.css">
+  <link rel="stylesheet" href="/deposits.css">
 </head>
 <body>
   <header class="top"><div class="brand"><div class="brandmark">↗</div><div>Northstar Bank<small data-i18n="brandSubtitle">INTERNET BANKING DEMO</small></div></div><div class="top-actions"><div class="language-control" role="group" id="languageControl" data-i18n-aria="language" aria-label="Language"><button type="button" data-language="en" lang="en" aria-pressed="true">EN</button><button type="button" data-language="ru" lang="ru" aria-pressed="false">RU</button><button type="button" data-language="kk" lang="kk" aria-pressed="false">KK</button></div><div class="topright hidden" id="userBar"><button class="hidden" id="auditToggle" type="button" data-i18n="auditLog">Audit log</button><button id="profileButton" type="button" data-i18n="profile">Personal information</button><span id="userEmail"></span><div class="avatar" id="avatar">A</div><button id="logoutButton" data-i18n="signOut">Sign out</button></div></div></header>
@@ -28,6 +29,7 @@
     <div class="bank-tabs" role="tablist" aria-label="Banking sections" data-i18n-aria="bankNavigation">
       <button type="button" role="tab" id="overviewTab" data-bank-view="overview" aria-controls="overviewPanel" aria-selected="true" tabindex="0" data-i18n="overviewTab">Overview</button>
       <button type="button" role="tab" id="statisticsTab" data-bank-view="statistics" aria-controls="statisticsPanel" aria-selected="false" tabindex="-1" data-i18n="statisticsTab">Statistics</button>
+      <button type="button" role="tab" id="depositsTab" data-bank-view="deposits" aria-controls="depositsPanel" aria-selected="false" tabindex="-1" data-i18n="depositsTab">Deposits</button>
     </div>
   </nav>
   <main id="authView" class="auth-wrap hidden">
@@ -51,7 +53,7 @@
     <section id="overviewPanel" role="tabpanel" aria-labelledby="overviewTab">
     <div class="greeting"><div><div class="eyebrow" data-i18n="personalBanking">Personal banking</div><h1><span data-i18n="greeting">Good day,</span> <span id="customerName">—</span></h1></div><label class="switcher"><span data-i18n="yourAccount">Your account</span> <select id="accountSelect" aria-label="Choose account" data-i18n-aria="chooseAccount"></select></label></div>
     <div class="layout"><div>
-      <section class="card balance-card" aria-label="Account balance" data-i18n-aria="accountBalance"><div class="balance-label" data-i18n="availableBalance">Available balance</div><div class="balance" id="balance">₸—</div><div class="card-bottom"><div><span id="accountLabel" data-i18n="account">Account</span><strong id="accountNumber">••••</strong><div class="card-line"><span class="card-digits" id="cardNumber">•••• •••• •••• ••••</span><button type="button" class="card-toggle" id="toggleCard" aria-pressed="false" data-i18n="showCard">Show</button></div></div><div class="account-icon">₸</div></div></section>
+      <section class="card balance-card" aria-label="Account balance" data-i18n-aria="accountBalance"><div class="balance-label" data-i18n="availableBalance">Available balance</div><div class="balance" id="balance">₸—</div><div class="balance-extra hidden" id="depositsLine"></div><div class="card-bottom"><div><span id="accountLabel" data-i18n="account">Account</span><strong id="accountNumber">••••</strong><div class="card-line"><span class="card-digits" id="cardNumber">•••• •••• •••• ••••</span><button type="button" class="card-toggle" id="toggleCard" aria-pressed="false" data-i18n="showCard">Show</button></div></div><div class="account-icon">₸</div></div></section>
       <section class="card history lower"><div class="sectionhead"><h2 data-i18n="recentActivity">Recent activity</h2><span id="transferCount" data-i18n="latestActivity">Latest activity</span></div><div class="history-filters" aria-label="Search and filter transfers" data-i18n-aria="searchFilterTransfers"><input id="historySearch" type="search" placeholder="Search recipient, description, or reference" data-i18n-placeholder="searchPlaceholder" aria-label="Search transfers" data-i18n-aria="searchTransfers"><select id="historyStatus" aria-label="Filter by status" data-i18n-aria="filterStatus"><option value="" data-i18n="allStatuses">All statuses</option><option value="Pending" data-i18n="statusPending">Pending</option><option value="Completed" data-i18n="statusCompleted">Completed</option><option value="Failed" data-i18n="statusFailed">Failed</option><option value="Scheduled" data-i18n="statusScheduled">Scheduled</option><option value="Cancelled" data-i18n="statusCancelled">Cancelled</option></select><input id="historyFrom" type="text" data-date-kind="date" aria-label="From date" data-i18n-aria="fromDate"><input id="historyTo" type="text" data-date-kind="date" aria-label="To date" data-i18n-aria="toDate"><input id="historyMin" type="number" min="0" step="0.01" placeholder="Min KZT" data-i18n-placeholder="minKzt" aria-label="Minimum amount" data-i18n-aria="minimumAmount"><input id="historyMax" type="number" min="0" step="0.01" placeholder="Max KZT" data-i18n-placeholder="maxKzt" aria-label="Maximum amount" data-i18n-aria="maximumAmount"><button id="clearHistoryFilters" class="rowaction" type="button" data-i18n="clearFilters">Clear filters</button></div><div id="historyBody" class="empty">Loading activity…</div></section>
     </div>
     <section class="card transfer-card"><div class="sectionhead"><h2 data-i18n="makeTransfer">Make a transfer</h2><span data-i18n="withinBank">Within Northstar</span></div>
@@ -72,6 +74,7 @@
     <section class="card audit-card hidden" id="auditPanel"><div class="sectionhead"><h2 data-i18n="auditLog">Audit log</h2><span data-i18n="latestEvents">Latest events for your account</span></div><div id="auditBody" class="empty" data-i18n="selectAudit">Select Audit log to load events.</div></section>
     </section>
     <section id="statisticsPanel" class="hidden" role="tabpanel" aria-labelledby="statisticsTab"></section>
+    <section id="depositsPanel" class="hidden" role="tabpanel" aria-labelledby="depositsTab"></section>
     <dialog class="details-dialog" id="profileDialog" aria-labelledby="profileTitle"><section class="card details-card"><div class="sectionhead"><h2 id="profileTitle" data-i18n="profileTitle">Edit personal information</h2><button class="rowaction" id="closeProfile" type="button" data-i18n="close">Close</button></div><form id="profileForm"><div class="field"><label for="profileName" data-i18n="fullName">Full name</label><input id="profileName" autocomplete="name" minlength="2" maxlength="80" required></div><div class="field"><label for="profileEmail" data-i18n="email">Email</label><input id="profileEmail" type="email" autocomplete="email" maxlength="254" required></div><div class="field"><label for="profilePhone" data-i18n="phoneNumber">Phone number</label><input id="profilePhone" type="tel" autocomplete="tel" maxlength="32" placeholder="+7 701 234 56 78" data-i18n-placeholder="phoneExample"><div class="sub" data-i18n="phoneOptionalHint">Optional phone number.</div></div><div class="field"><label for="profileCurrentPassword" data-i18n="currentPassword">Current password</label><input id="profileCurrentPassword" type="password" autocomplete="current-password" required maxlength="128"></div><button class="primary" id="saveProfile" type="submit" data-i18n="saveProfile">Save changes</button></form><button class="cancelaction" id="openDeleteAccount" type="button" data-i18n="deleteAccount">Delete account</button><div class="notice" id="profileNotice" role="status" aria-live="polite"></div></section></dialog>
     <dialog class="details-dialog" id="deleteAccountDialog" aria-labelledby="deleteAccountTitle"><section class="card details-card"><div class="sectionhead"><h2 id="deleteAccountTitle" data-i18n="deleteAccountTitle">Delete your account?</h2><button class="rowaction" id="closeDeleteAccount" type="button" data-i18n="close">Close</button></div><p data-i18n="deleteAccountWarning">Deleting removes accounts and their transfer history from this demo.</p><form id="deleteAccountForm"><div class="field"><label for="deletePassword" data-i18n="currentPassword">Current password</label><input id="deletePassword" type="password" autocomplete="current-password" required maxlength="128"></div><div class="field"><label for="deleteConfirmation" data-i18n="typeDelete">Type DELETE to confirm</label><input id="deleteConfirmation" required autocomplete="off"></div><button class="cancelaction" id="confirmDeleteAccount" type="submit" data-i18n="deleteAccount">Delete account</button></form><div class="notice" id="deleteNotice" role="status" aria-live="polite"></div></section></dialog>
     <dialog class="details-dialog" id="detailsDialog" aria-labelledby="detailsTitle"><section class="card details-card"><div class="sectionhead"><h2 id="detailsTitle" data-i18n="transferDetails">Transfer details</h2><button class="rowaction" id="closeDetails" type="button" data-i18n="close">Close</button></div><div id="detailsBody"></div><div class="detail-actions"><button class="primary" id="downloadDetailReceipt" type="button" data-i18n="downloadReceipt">Download receipt</button></div></section></dialog>
@@ -89,6 +92,13 @@
     "bankNavigation": "Banking sections",
     "overviewTab": "Overview",
     "statisticsTab": "Statistics",
+    "depositsTab": "Deposits",
+    "onDepositsLine": "On deposits: {amount}",
+    "auditDepositOpened": "Deposit opened",
+    "auditDepositClosed": "Deposit closed",
+    "auditDepositOpenedDetails": "Opened a {months}-month deposit of {amount} at {rate} per year.",
+    "auditDepositClosedEarly": "Closed the deposit early; {amount} was returned without interest.",
+    "auditDepositClosedMatured": "Closed the deposit after maturity; {amount} was returned, including {interest} interest.",
     "signOut": "Sign out",
     "secureAccess": "Secure access",
     "signIn": "Sign in",
@@ -381,6 +391,13 @@
     "bankNavigation": "Разделы банка",
     "overviewTab": "Обзор",
     "statisticsTab": "Статистика",
+    "depositsTab": "Депозиты",
+    "onDepositsLine": "На депозитах: {amount}",
+    "auditDepositOpened": "Депозит открыт",
+    "auditDepositClosed": "Депозит закрыт",
+    "auditDepositOpenedDetails": "Открыт депозит на {months} мес. на сумму {amount} под {rate} годовых.",
+    "auditDepositClosedEarly": "Депозит закрыт досрочно; возвращено {amount} без процентов.",
+    "auditDepositClosedMatured": "Депозит закрыт после окончания срока; возвращено {amount}, включая проценты {interest}.",
     "signOut": "Выйти",
     "secureAccess": "Безопасный вход",
     "signIn": "Войти",
@@ -673,6 +690,13 @@
     "bankNavigation": "Банк бөлімдері",
     "overviewTab": "Шолу",
     "statisticsTab": "Статистика",
+    "depositsTab": "Депозиттер",
+    "onDepositsLine": "Депозиттерде: {amount}",
+    "auditDepositOpened": "Депозит ашылды",
+    "auditDepositClosed": "Депозит жабылды",
+    "auditDepositOpenedDetails": "{months} айға {amount} сомасына жылдық {rate} депозит ашылды.",
+    "auditDepositClosedEarly": "Депозит мерзімінен бұрын жабылды; {amount} пайызсыз қайтарылды.",
+    "auditDepositClosedMatured": "Депозит мерзімі аяқталғаннан кейін жабылды; {amount} қайтарылды, оның ішінде {interest} пайыз.",
     "signOut": "Шығу",
     "secureAccess": "Қауіпсіз кіру",
     "signIn": "Кіру",
@@ -1009,11 +1033,12 @@
   let csrfToken = '', accounts = [], recipients = [], currentId = null, activeRequestId = null, lastTransfer = null, authMode = 'login', resetToken = '', limits = {}, currentUser = null;
   let historyEntries = [], historyLoaded = false, historyMarkup = null, auditEvents = null, selectedTransferDetails = null, detailRequest = 0, sessionGeneration = 0, refreshing = false;
   const notices = new Map(), noticeViews = new WeakMap();
+  const BANK_VIEWS = ['overview','statistics','deposits'];
   let currentBankView = 'overview', pendingConfirmation = null;
   let recipientMethod = 'phone', recipientPreview = null, lookupTimer = null, lookupRequest = 0, showFullCard = false;
   function setBankView(value) {
-    currentBankView = value === 'statistics' ? 'statistics' : 'overview';
-    for (const name of ['overview','statistics']) {
+    currentBankView = BANK_VIEWS.includes(value) ? value : 'overview';
+    for (const name of BANK_VIEWS) {
       const selected = name === currentBankView;
       $(name + 'Panel').classList.toggle('hidden', !selected);
       $(name + 'Tab').setAttribute('aria-selected', String(selected));
@@ -1046,7 +1071,7 @@
   function staleRequest() { return new DOMException('The session changed', 'AbortError'); }
   function resetBankState() {
     sessionGeneration++; detailRequest++; csrfToken = ''; currentUser = null; accounts = []; recipients = []; currentId = null; historyEntries = []; historyLoaded = false; historyMarkup = null; auditEvents = null; limits = {}; selectedTransferDetails = null;
-    clearForNew(); $('detailsBody').textContent = ''; $('historyBody').textContent = ''; $('auditBody').textContent = ''; $('accountSelect').textContent = ''; $('recipient').textContent = ''; $('recipientPhone').value = ''; $('recipientCard').value = ''; $('userEmail').textContent = ''; $('customerName').textContent = '—'; $('balance').textContent = '₸—'; $('accountNumber').textContent = '••••'; $('accountLabel').textContent = t('account');
+    clearForNew(); $('detailsBody').textContent = ''; $('historyBody').textContent = ''; $('auditBody').textContent = ''; $('accountSelect').textContent = ''; $('recipient').textContent = ''; $('recipientPhone').value = ''; $('recipientCard').value = ''; $('userEmail').textContent = ''; $('customerName').textContent = '—'; $('balance').textContent = '₸—'; $('depositsLine').classList.add('hidden'); $('accountNumber').textContent = '••••'; $('accountLabel').textContent = t('account');
     showFullCard = false; $('cardNumber').textContent = '•••• •••• •••• ••••'; lookupRequest++; if (lookupTimer) clearTimeout(lookupTimer); lookupTimer = null; setRecipientMethod('phone');
     pendingConfirmation = null; if ($('confirmDialog').open) $('confirmDialog').close();
     if ($('detailsDialog').open) $('detailsDialog').close(); if ($('profileDialog').open) $('profileDialog').close(); if ($('deleteAccountDialog').open) $('deleteAccountDialog').close();
@@ -1109,6 +1134,7 @@
     const account = accounts.find(a => a.id === Number(currentId)); if (!account) return; $('customerName').textContent = account.name; $('balance').textContent = money(account.balance); $('accountNumber').textContent = account.number; $('accountLabel').textContent = accountLabel(account.label);
     // The full card number is shown only on request, so it is not exposed on a shared screen.
     $('cardNumber').textContent = account.card ? (showFullCard ? account.card : account.cardMasked) : '•••• •••• •••• ••••';
+    $('depositsLine').textContent = account.onDeposits ? t('onDepositsLine', {amount:money(account.onDeposits)}) : ''; $('depositsLine').classList.toggle('hidden', !account.onDeposits);
     $('toggleCard').textContent = t(showFullCard ? 'hideCard' : 'showCard'); $('toggleCard').setAttribute('aria-pressed', String(showFullCard)); $('toggleCard').classList.toggle('hidden', !account.card);
   }
   // Recipient choice: by phone (primary account), by card number, or from saved recipients.
@@ -1174,7 +1200,7 @@
     if (selectedTransferDetails) { selectedTransferDetails = historyEntries.find(entry => entry.requestId === selectedTransferDetails.requestId) || selectedTransferDetails; renderDetails(); }
     for (const id of notices.keys()) renderNotice($(id));
   }
-  const AUDIT_ACTIONS = {'Transfer failed':'auditTransferFailed','Transfer completed':'auditTransferCompleted','Scheduled transfer failed':'auditScheduledFailed','Scheduled transfer completed':'auditScheduledCompleted','Transfer details viewed':'auditDetailsViewed','User signed out':'auditSignedOut','Scheduled transfer cancelled':'auditCancelled','Transfer retry received':'auditRetry','Transfer rejected':'auditRejected','Transfer submitted':'auditSubmitted','Scheduled transfer created':'auditScheduledCreated','Transfer flagged as suspicious':'auditFlagged','Password changed':'auditPasswordChanged','Account registered':'auditRegistered','User signed in':'auditSignedIn'};
+  const AUDIT_ACTIONS = {'Transfer failed':'auditTransferFailed','Transfer completed':'auditTransferCompleted','Scheduled transfer failed':'auditScheduledFailed','Scheduled transfer completed':'auditScheduledCompleted','Transfer details viewed':'auditDetailsViewed','User signed out':'auditSignedOut','Scheduled transfer cancelled':'auditCancelled','Transfer retry received':'auditRetry','Transfer rejected':'auditRejected','Transfer submitted':'auditSubmitted','Scheduled transfer created':'auditScheduledCreated','Transfer flagged as suspicious':'auditFlagged','Password changed':'auditPasswordChanged','Account registered':'auditRegistered','User signed in':'auditSignedIn','Deposit opened':'auditDepositOpened','Deposit closed':'auditDepositClosed'};
   function auditDetails(value) {
     let match; const text = String(value || ''), amount = raw => money(Number(raw.replaceAll(',', '')));
     if ((match = text.match(/^([\d,.]+) KZT was not sent: (.+)\.$/))) return t('auditNotSent', {amount:amount(match[1]), reason:systemText(match[2])});
@@ -1192,6 +1218,9 @@
     if ((match = text.match(/^(.+) changed the account password\. All active sessions were signed out\.$/))) return t('auditPasswordDetails', {name:match[1]});
     if ((match = text.match(/^(.+) account registered\.$/))) return t('auditUserRegistered', {name:match[1]});
     if ((match = text.match(/^(.+) user signed in\.$/))) return t('auditUserIn', {name:match[1]});
+    if ((match = text.match(/^Opened a (\d+)-month deposit of ([\d,.]+) KZT at ([\d.]+)% per year\.$/))) return t('auditDepositOpenedDetails', {months:match[1], amount:amount(match[2]), rate:new Intl.NumberFormat(LOCALES[language], {style:'percent', minimumFractionDigits:1, maximumFractionDigits:2}).format(Number(match[3]) / 100)});
+    if ((match = text.match(/^Closed deposit early; ([\d,.]+) KZT was returned without interest\.$/))) return t('auditDepositClosedEarly', {amount:amount(match[1])});
+    if ((match = text.match(/^Closed deposit after maturity; ([\d,.]+) KZT including ([\d,.]+) KZT interest was returned\.$/))) return t('auditDepositClosedMatured', {amount:amount(match[1]), interest:amount(match[2])});
     if ((match = text.match(/^Risk score (\d+)\/100: (.+)\.$/))) return t('auditRiskDetails', {score:match[1], reasons:match[2].split('; ').map(riskReason).join('; ')});
     return text;
   }
@@ -1375,7 +1404,7 @@
   $('profileForm').onsubmit = async event => { event.preventDefault(); const button = $('saveProfile'); button.disabled = true; try { const result = await api('/api/profile', {method:'POST', body:JSON.stringify({name:$('profileName').value.trim(), email:$('profileEmail').value.trim(), phone:$('profilePhone').value.trim(), currentPassword:$('profileCurrentPassword').value})}); currentUser = result.user; $('profileCurrentPassword').value = ''; syncUserIdentity(); await loadAccounts(); $('profileDialog').close(); notice($('notice'), msg('profileSaved'), 'success'); } catch (error) { reportError($('profileNotice'), error); } finally { button.disabled = false; } };
   $('deleteAccountForm').onsubmit = async event => { event.preventDefault(); const button = $('confirmDeleteAccount'); button.disabled = true; try { await api('/api/account/delete', {method:'POST', body:JSON.stringify({password:$('deletePassword').value, confirmation:$('deleteConfirmation').value})}); resetBankState(); $('deletePassword').value = ''; $('deleteConfirmation').value = ''; showAuth('login'); notice($('authNotice'), msg('accountDeleted'), 'success'); } catch (error) { reportError($('deleteNotice'), error); } finally { button.disabled = false; } };
   $('loginTab').onclick = () => showAuth('login'); $('registerTab').onclick = () => showAuth('register'); $('forgotButton').onclick = showPasswordChange; $('backToLogin').onclick = () => showAuth('login'); $('backToLoginFromReset').onclick = () => showAuth('login');
-  const bankTabs = ['overviewTab','statisticsTab'].map($);
+  const bankTabs = BANK_VIEWS.map(view => $(view + 'Tab'));
   bankTabs.forEach((tab, index) => {
     tab.onclick = () => setBankView(tab.dataset.bankView);
     tab.addEventListener('keydown', event => {
@@ -1399,7 +1428,7 @@
     catch (error) { reportError($('authNotice'), error); } finally { button.disabled = false; }
   };
   $('logoutButton').onclick = async () => { const request = api('/api/logout', {method:'POST', body:'{}'}); resetBankState(); showAuth('login'); $('authButton').disabled = true; try { await request; } catch {} finally { $('authButton').disabled = false; } };
-  $('auditToggle').onclick = async () => { if (currentBankView === 'statistics') { setBankView('overview'); $('auditPanel').classList.add('hidden'); } const panel = $('auditPanel'), opening = panel.classList.contains('hidden'); panel.classList.toggle('hidden', !opening); $('auditToggle').textContent = t(opening ? 'hideAuditLog' : 'auditLog'); if (opening) { try { await loadAudit(); } catch (error) { reportError($('notice'), error); } } };
+  $('auditToggle').onclick = async () => { if (currentBankView !== 'overview') { setBankView('overview'); $('auditPanel').classList.add('hidden'); } const panel = $('auditPanel'), opening = panel.classList.contains('hidden'); panel.classList.toggle('hidden', !opening); $('auditToggle').textContent = t(opening ? 'hideAuditLog' : 'auditLog'); if (opening) { try { await loadAudit(); } catch (error) { reportError($('notice'), error); } } };
   ['historySearch','historyFrom','historyTo','historyMin','historyMax'].forEach(id => $(id).addEventListener('input', renderHistory)); $('historyStatus').addEventListener('change', renderHistory);
   $('clearHistoryFilters').onclick = () => { ['historySearch','historyStatus','historyFrom','historyTo','historyMin','historyMax'].forEach(id => { $(id).value = ''; localizeValidity($(id)); }); renderHistory(); };
   $('accountSelect').onchange = () => { currentId = Number($('accountSelect').value); clearForNew(); renderAccount(); };
@@ -1445,4 +1474,5 @@
   (async () => { const token = new URLSearchParams(window.location.search).get('reset_token'); if (token) { showResetPassword(token); return; } try { const session = await api('/api/session'); if (session.authenticated) { csrfToken = session.csrfToken; await openBank(session.user); } else showAuth('login'); } catch (error) { if (error.name !== 'AbortError') { showAuth('login'); reportError($('authNotice'), error); } } })();
 </script>
 <script src="/analytics.js"></script>
+<script src="/deposits.js"></script>
 </body></html>

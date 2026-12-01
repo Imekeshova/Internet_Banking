@@ -15,6 +15,10 @@ vm.runInContext(`${catalogBlock[1]}\nglobalThis.catalog = I18N;`, context);
 const analyticsCatalog = analytics.match(/\/\/ analytics-catalog:start([\s\S]*?)\/\/ analytics-catalog:end/);
 assert.ok(analyticsCatalog, 'Analytics translations must also have a test boundary');
 vm.runInContext(analyticsCatalog[1], context);
+const deposits = fs.readFileSync(path.join(__dirname, '..', 'deposits.js'), 'utf8');
+const depositsCatalog = deposits.match(/\/\/ deposits-catalog:start([\s\S]*?)\/\/ deposits-catalog:end/);
+assert.ok(depositsCatalog, 'Deposit translations must also have a test boundary');
+vm.runInContext(depositsCatalog[1], context);
 const catalog = context.catalog;
 const keys = Object.keys(catalog.en).sort();
 const parameters = text => [...new Set([...text.matchAll(/\{(\w+)\}/g)].map(m => m[1]))].sort();
@@ -50,7 +54,7 @@ test('Russian and Kazakh text survives UTF-8 file writing', () => {
 });
 
 test('Every literal translation key used by markup or JavaScript exists', () => {
-  const sources = html + analytics + datePicker;
+  const sources = html + analytics + datePicker + deposits;
   const referenced = [
     ...[...sources.matchAll(/data-i18n(?:-[\w-]+)?="([\w.-]+)"/g)].map(m => m[1]),
     ...[...sources.matchAll(/\bt\(\s*['"]([\w.-]+)['"]/g)].map(m => m[1]),

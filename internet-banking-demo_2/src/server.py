@@ -151,6 +151,11 @@ def normalize_phone(value) -> str | None:
     return "+" + digits
 
 
+# Term deposits: annual demo rates in basis points (1500 = 15.00%) by term in months.
+DEPOSIT_RATES_BPS = {3: 1300, 6: 1400, 12: 1500}
+DEPOSIT_MIN_CENTS = 1_000 * CENT
+YEAR_SECONDS = 365 * 24 * 60 * 60
+
 CARD_PREFIX = "440043"  # Fictional demo range; these numbers are not real bank cards.
 
 
@@ -265,6 +270,21 @@ def init_db() -> None:
             ip_key TEXT NOT NULL,
             requested_at INTEGER NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS deposits (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            request_id TEXT NOT NULL UNIQUE,
+            user_id INTEGER NOT NULL REFERENCES users(id),
+            account_id INTEGER NOT NULL REFERENCES accounts(id),
+            principal_cents INTEGER NOT NULL CHECK(principal_cents > 0),
+            rate_bps INTEGER NOT NULL CHECK(rate_bps > 0),
+            term_months INTEGER NOT NULL CHECK(term_months IN (3,6,12)),
+            status TEXT NOT NULL CHECK(status IN ('Active','Closed')),
+            opened_at TEXT NOT NULL,
+            matures_at TEXT NOT NULL,
+            closed_at TEXT,
+            payout_cents INTEGER CHECK(payout_cents IS NULL OR payout_cents >= 0)
+        );
+        CREATE INDEX IF NOT EXISTS deposits_by_user ON deposits(user_id, opened_at DESC);
         CREATE INDEX IF NOT EXISTS transfers_sender_created ON transfers(sender_account_id, created_at DESC);
         CREATE INDEX IF NOT EXISTS transfers_recipient_created ON transfers(recipient_account_id, created_at DESC);
         CREATE INDEX IF NOT EXISTS sessions_expiry ON sessions(expires_at);
@@ -607,6 +627,48 @@ def local_day_bounds_utc() -> tuple[str, str]:
             end_local.astimezone(timezone.utc).isoformat(timespec="seconds"))
 
 
+def add_months(moment: datetime, months: int) -> datetime:
+    """Same day N months later in UTC+5; the 31st becomes the last day of a shorter month."""
+    local = moment.astimezone(KZ_TIMEZONE)
+    month_index = local.month - 1 + months
+    year, month = local.year + month_index // 12, month_index % 12 + 1
+    next_month = datetime(year + month // 12, month % 12 + 1, 1, tzinfo=KZ_TIMEZONE)
+    last_day = (next_month - timedelta(days=1)).day
+    return local.replace(year=year, month=month, day=min(local.day, last_day)).astimezone(timezone.utc)
+
+
+def deposit_interest_cents(principal_cents: int, rate_bps: int, start: datetime, end: datetime) -> int:
+    """Simple interest for the elapsed seconds, rounded down to whole tiyn (integer arithmetic only)."""
+    seconds = max(int((end - start).total_seconds()), 0)
+    return principal_cents * rate_bps * seconds // (10_000 * YEAR_SECONDS)
+
+
+def deposit_payload(row: sqlite3.Row, as_of: datetime) -> dict:
+    opened = datetime.fromisoformat(row["opened_at"])
+    matures = datetime.fromisoformat(row["matures_at"])
+    full_interest = deposit_interest_cents(row["principal_cents"], row["rate_bps"], opened, matures)
+    if row["status"] == "Closed":
+        accrued = max((row["payout_cents"] or 0) - row["principal_cents"], 0)
+    else:
+        accrued = deposit_interest_cents(row["principal_cents"], row["rate_bps"], opened, min(as_of, matures))
+    return {"reference": row["request_id"], "accountId": row["account_id"], "accountNumber": row["account_number"],
+            "accountLabel": row["label"], "principal": row["principal_cents"] / CENT, "rate": row["rate_bps"] / 100,
+            "termMonths": row["term_months"], "status": row["status"], "openedAt": row["opened_at"],
+            "maturesAt": row["matures_at"], "closedAt": row["closed_at"], "accrued": accrued / CENT,
+            "expectedInterest": full_interest / CENT, "matured": as_of >= matures,
+            "payout": row["payout_cents"] / CENT if row["payout_cents"] is not None else None}
+
+
+def deposit_rows(db: sqlite3.Connection, user_id: int, reference: str | None = None) -> list[sqlite3.Row]:
+    query = """SELECT d.*,c.account_number,a.label FROM deposits d JOIN accounts a ON a.id=d.account_id
+        JOIN customers c ON c.id=a.customer_id WHERE d.user_id=?"""
+    params: tuple = (user_id,)
+    if reference is not None:
+        query += " AND d.request_id=?"
+        params += (reference,)
+    return db.execute(query + " ORDER BY d.status='Closed', d.opened_at DESC, d.id DESC", params).fetchall()
+
+
 def analytics_periods(as_of: datetime) -> tuple[dict, dict]:
     """Current calendar week (Monday first) and month in Kazakhstan's UTC+5."""
     local = as_of.astimezone(KZ_TIMEZONE)
@@ -737,6 +799,8 @@ class Handler(BaseHTTPRequestHandler):
             "/analytics.css": ("analytics.css", "text/css; charset=utf-8"),
             "/date-picker.js": ("date-picker.js", "text/javascript; charset=utf-8"),
             "/date-picker.css": ("date-picker.css", "text/css; charset=utf-8"),
+            "/deposits.js": ("deposits.js", "text/javascript; charset=utf-8"),
+            "/deposits.css": ("deposits.css", "text/css; charset=utf-8"),
         }
         if path in public_files:
             filename, content_type = public_files[path]
@@ -768,17 +832,30 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/api/accounts":
             with connect() as db:
-                rows = db.execute("""SELECT a.id,a.label,a.balance_cents,a.card_number,c.account_number,u.full_name
+                rows = db.execute("""SELECT a.id,a.label,a.balance_cents,a.card_number,c.account_number,u.full_name,
+                    (SELECT COALESCE(SUM(principal_cents),0) FROM deposits d WHERE d.account_id=a.id AND d.status='Active') deposit_cents
                     FROM accounts a JOIN customers c ON c.id=a.customer_id
                     LEFT JOIN users u ON u.id=a.owner_user_id
                     WHERE a.owner_user_id=? ORDER BY a.id""", (user["user_id"],)).fetchall()
                 self.send_json(200, [{"id": r["id"], "label": r["label"], "balance": r["balance_cents"] / CENT,
                                      "number": r["account_number"], "name": r["full_name"],
-                                     "card": format_card(r["card_number"]), "cardMasked": mask_card(r["card_number"])}
+                                     "card": format_card(r["card_number"]), "cardMasked": mask_card(r["card_number"]),
+                                     "onDeposits": r["deposit_cents"] / CENT}
                                     for r in rows])
             return
         if path == "/api/recipient-lookup":
             self.lookup_recipient(user)
+            return
+        if path == "/api/deposits":
+            as_of = datetime.now(timezone.utc)
+            with connect() as db:
+                deposits = [deposit_payload(row, as_of) for row in deposit_rows(db, user["user_id"])]
+            active = [d for d in deposits if d["status"] == "Active"]
+            self.send_json(200, {"asOf": as_of.isoformat(timespec="seconds"), "minimum": DEPOSIT_MIN_CENTS / CENT,
+                                 "products": [{"termMonths": months, "rate": bps / 100} for months, bps in DEPOSIT_RATES_BPS.items()],
+                                 "totals": {"activePrincipal": round(sum(d["principal"] for d in active), 2),
+                                            "accrued": round(sum(d["accrued"] for d in active), 2)},
+                                 "deposits": deposits})
             return
         if path == "/api/recipients":
             with connect() as db:
@@ -983,6 +1060,13 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/next-id":
             self.send_json(200, {"requestId": "TR-" + secrets.token_hex(16).upper()})
             return
+        if path == "/api/deposits":
+            self.open_deposit(user)
+            return
+        close_match = re.fullmatch(r"/api/deposits/([^/]+)/close", path)
+        if close_match:
+            self.close_deposit(user, close_match.group(1))
+            return
         cancel_match = re.fullmatch(r"/api/scheduled/([^/]+)/cancel", path)
         if cancel_match:
             request_id = cancel_match.group(1)
@@ -1165,6 +1249,92 @@ class Handler(BaseHTTPRequestHandler):
         schedule_scheduled_transfer(request_id, due_text)
         self.send_json(201, self.scheduled_payload(result))
 
+    def open_deposit(self, user: sqlite3.Row) -> None:
+        """Move money from the customer's account into a term deposit, at most once per reference."""
+        try:
+            payload = self.read_json()
+            request_id = str(payload.get("requestId", "")).strip()
+            if not re.fullmatch(r"DP-[A-F0-9]{32}", request_id):
+                raise ValueError("Deposit reference is invalid. Please start again")
+            account_id = account_id_from(payload.get("fromAccountId", 0))
+            cents = cents_from(payload.get("amount", 0))
+            term = payload.get("termMonths")
+            if isinstance(term, bool) or term not in DEPOSIT_RATES_BPS:
+                raise ValueError("Choose a deposit term of 3, 6 or 12 months")
+        except (ValueError, TypeError) as exc:
+            self.send_json(400, {"error": str(exc) or "Invalid deposit"})
+            return
+
+        with DB_LOCK, connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            existing = db.execute("SELECT * FROM deposits WHERE request_id=?", (request_id,)).fetchone()
+            if existing:
+                same = (existing["user_id"] == user["user_id"] and existing["account_id"] == account_id
+                        and existing["principal_cents"] == cents and existing["term_months"] == term)
+                db.rollback()
+                if not same:
+                    self.send_json(409, {"error": "This deposit reference is already used for different details"})
+                    return
+                # A repeated request (for example after a lost response) returns the first result: no second debit.
+                row = deposit_rows(db, user["user_id"], request_id)[0]
+                self.send_json(200, deposit_payload(row, datetime.now(timezone.utc)))
+                return
+            account = db.execute("SELECT * FROM accounts WHERE id=? AND owner_user_id=?", (account_id, user["user_id"])).fetchone()
+            if not account:
+                db.rollback()
+                self.send_json(400, {"error": "Account is no longer available"})
+                return
+            if cents < DEPOSIT_MIN_CENTS:
+                db.rollback()
+                self.send_json(400, {"error": "Minimum deposit is 1,000 KZT"})
+                return
+            if account["balance_cents"] < cents:
+                db.rollback()
+                self.send_json(400, {"error": "Insufficient funds"})
+                return
+            opened = datetime.now(timezone.utc).replace(microsecond=0)
+            matures = add_months(opened, term)
+            rate = DEPOSIT_RATES_BPS[term]
+            db.execute("UPDATE accounts SET balance_cents=balance_cents-? WHERE id=?", (cents, account_id))
+            db.execute("""INSERT INTO deposits(request_id,user_id,account_id,principal_cents,rate_bps,term_months,status,
+                opened_at,matures_at) VALUES(?,?,?,?,?,?,'Active',?,?)""",
+                       (request_id, user["user_id"], account_id, cents, rate, term,
+                        opened.isoformat(), matures.isoformat()))
+            insert_audit(db, user["user_id"], "Deposit opened", "deposit", request_id,
+                         f"Opened a {term}-month deposit of {cents / CENT:,.2f} KZT at {rate / 100:.2f}% per year.")
+            db.commit()
+            row = deposit_rows(db, user["user_id"], request_id)[0]
+        self.send_json(201, deposit_payload(row, opened))
+
+    def close_deposit(self, user: sqlite3.Row, reference: str) -> None:
+        """Return the deposit to its account: with full interest after maturity, without interest before it."""
+        with DB_LOCK, connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            deposit = db.execute("SELECT * FROM deposits WHERE request_id=? AND user_id=?", (reference, user["user_id"])).fetchone()
+            if not deposit:
+                db.rollback()
+                self.send_json(404, {"error": "Deposit not found"})
+                return
+            if deposit["status"] != "Active":
+                db.rollback()
+                self.send_json(409, {"error": "This deposit is already closed"})
+                return
+            closed = datetime.now(timezone.utc).replace(microsecond=0)
+            matures = datetime.fromisoformat(deposit["matures_at"])
+            matured = closed >= matures
+            interest = deposit_interest_cents(deposit["principal_cents"], deposit["rate_bps"],
+                                              datetime.fromisoformat(deposit["opened_at"]), matures) if matured else 0
+            payout = deposit["principal_cents"] + interest
+            db.execute("UPDATE accounts SET balance_cents=balance_cents+? WHERE id=?", (payout, deposit["account_id"]))
+            db.execute("UPDATE deposits SET status='Closed',closed_at=?,payout_cents=? WHERE id=?",
+                       (closed.isoformat(), payout, deposit["id"]))
+            detail = (f"Closed deposit after maturity; {payout / CENT:,.2f} KZT including {interest / CENT:,.2f} KZT interest was returned."
+                      if matured else f"Closed deposit early; {payout / CENT:,.2f} KZT was returned without interest.")
+            insert_audit(db, user["user_id"], "Deposit closed", "deposit", reference, detail)
+            db.commit()
+            row = deposit_rows(db, user["user_id"], reference)[0]
+        self.send_json(200, deposit_payload(row, closed))
+
     def update_profile(self, session_user: sqlite3.Row) -> None:
         try:
             payload = self.read_json()
@@ -1249,6 +1419,7 @@ class Handler(BaseHTTPRequestHandler):
                     f"SELECT request_id FROM scheduled_transfers WHERE sender_account_id IN ({marks}) OR recipient_account_id IN ({marks})",
                     (*account_ids, *account_ids))]))
             db.execute("DELETE FROM scheduled_transfers WHERE user_id=?", (current["id"],))
+            db.execute("DELETE FROM deposits WHERE user_id=?", (current["id"],))
             if account_ids:
                 marks = ",".join("?" for _ in account_ids)
                 db.execute(f"DELETE FROM scheduled_transfers WHERE sender_account_id IN ({marks}) OR recipient_account_id IN ({marks})",

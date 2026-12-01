@@ -682,7 +682,7 @@ function confirmationHarness() {
   app.run(`globalThis.calls = []; globalThis.ids = 0; makeRequestId = () => 'TR-' + String(++ids).padStart(32, '0'); api = async (url, options = {}) => { calls.push({url, body: options.body ? JSON.parse(options.body) : null}); return url === '/api/transfers' || url === '/api/scheduled' ? {...JSON.parse(options.body), status:'Pending', to:'Amina'} : []; };
     loadAccounts = async () => {}; loadLimits = async () => {};
     accounts = [{id:1,label:'Everyday account',number:'KZ•• 1001',name:'Malika',balance:5000}]; currentId = 1;
-    recipients = [{id:2,name:'<Amina>',number:'KZ•• 1042'},{id:3,name:'Dias',number:'KZ•• 2001'}]; renderRecipients();`);
+    recipients = [{id:2,name:'<Amina>',number:'KZ•• 1042'},{id:3,name:'Dias',number:'KZ•• 2001'}]; renderRecipients(); setRecipientMethod('saved');`);
   return {app, dialog, calls: () => app.run('calls')};
 }
 
@@ -760,6 +760,7 @@ test('A missing recipient is reported without opening the confirmation; sign-out
   const result = app.run('buildTransferRequest()');
   assert.equal(result.error.key, 'chooseRecipientError');
   assert.equal(dialog.open, false);
+  app.run("setRecipientMethod('phone')");
   app.get('recipientPhone').value = '+7 701 234 56 78'; app.get('amount').value = '200';
   app.run('openConfirmation(buildTransferRequest())');
   assert.ok(app.get('confirmBody').innerHTML.includes('+7 701 234 56 78'));
@@ -821,4 +822,57 @@ test('Suspicious-transfer audit events are translated in every language without 
   }
   app.run("language = 'ru'");
   assert.equal(app.run("riskReason('Some future rule')"), 'Some future rule', 'Unknown reasons must stay readable');
+});
+
+test('Only the selected send-by method is used, so a hidden saved recipient never receives money', () => {
+  const {app, calls} = confirmationHarness();
+  app.get('recipient').value = '3'; app.get('amount').value = '500';
+  app.run("setRecipientMethod('phone')");
+  assert.equal(app.get('phoneMethodField').classList.contains('hidden'), false);
+  assert.equal(app.get('savedMethodField').classList.contains('hidden'), true);
+  assert.equal(app.run('buildTransferRequest()').error.key, 'choosePhoneError', 'An empty phone field must not fall back to the hidden list');
+  app.run("setRecipientMethod('card')");
+  assert.equal(app.run('buildTransferRequest()').error.key, 'chooseCardError');
+  assert.equal(app.get('recipientCard').disabled, false);
+  assert.equal(app.get('recipientPhone').disabled, true);
+  const selected = app.document.querySelectorAll('[data-recipient-method]').filter(button => button.getAttribute('aria-checked') === 'true');
+  assert.deepEqual(selected.map(button => button.dataset.recipientMethod), ['card']);
+  assert.equal(calls().length, 0);
+});
+
+test('Card transfers send only digits and show the checked recipient name for review', () => {
+  const {app} = confirmationHarness();
+  app.run("setRecipientMethod('card')");
+  app.get('recipientCard').value = '4400 4300 8821 8821'; app.get('amount').value = '700';
+  app.run("recipientPreview = {key:'card:4400430088218821', state:'found', name:'<Dias T.>', number:'4400 •••• •••• 8821', own:false}");
+  app.run('openConfirmation(buildTransferRequest())');
+  const body = app.run('JSON.stringify(pendingConfirmation.body)');
+  assert.equal(JSON.parse(body).recipientCard, '4400430088218821');
+  assert.equal(JSON.parse(body).toAccountId, undefined);
+  assert.equal(JSON.parse(body).recipientName, undefined, 'The reviewed name is not sent; the server resolves the card again');
+  const confirmation = app.get('confirmBody').innerHTML;
+  assert.ok(confirmation.includes('&lt;Dias T.&gt; · 4400 4300 8821 8821'), 'Name and formatted card must be shown, escaped');
+  assert.equal(app.run("formatCard('4400430088218821999')"), '4400 4300 8821 8821');
+});
+
+test('Recipient preview and card number display are translated and reset on sign-out', () => {
+  const app = appHarness();
+  app.run("setRecipientMethod('card'); recipientPreview = {key:'card:1', state:'found', name:'Dias T.', number:'4400 •••• •••• 8821', own:false}");
+  for (const language of ['ru', 'kk', 'en']) {
+    app.run(`setLanguage('${language}')`);
+    assert.equal(app.get('recipientPreview').textContent, catalog[language].recipientFound.replace('{name}', 'Dias T.').replace('{number}', '4400 •••• •••• 8821'));
+  }
+  app.run("recipientPreview = {key:'card:1', state:'error', message:'No account was found for this card number'}; setLanguage('ru')");
+  assert.equal(app.get('recipientPreview').textContent, catalog.ru.cardRecipientNotFound);
+  app.run("accounts = [{id:1,label:'Everyday account',number:'KZ1',name:'Malika',balance:10,card:'4400 4300 1042 1042',cardMasked:'4400 •••• •••• 1042'}]; currentId = 1; renderAccount()");
+  assert.equal(app.get('cardNumber').textContent, '4400 •••• •••• 1042', 'The full card is hidden by default');
+  app.run('showFullCard = true; renderAccount()');
+  assert.equal(app.get('cardNumber').textContent, '4400 4300 1042 1042');
+  assert.equal(app.get('toggleCard').getAttribute('aria-pressed'), 'true');
+  app.get('recipientCard').value = '4400 4300 8821 8821';
+  app.run('resetBankState()');
+  assert.equal(app.run('recipientMethod'), 'phone');
+  assert.equal(app.run('showFullCard'), false);
+  assert.equal(app.get('recipientCard').value, '');
+  assert.equal(app.get('recipientPreview').classList.contains('hidden'), true);
 });

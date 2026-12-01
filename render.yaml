@@ -1,0 +1,27 @@
+# Render Blueprint: free web service for the live demo.
+# The disk on the free plan is temporary: after a restart the database
+# is created again from seed/.
+services:
+  - type: web
+    name: internet-banking-bis
+    runtime: python
+    plan: free
+    buildCommand: echo ok
+    startCommand: python src/server.py
+    healthCheckPath: /
+    autoDeploy: true
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.7
+      - key: BANK_HOST
+        value: 0.0.0.0
+      - key: BANK_PORT
+        value: "10000"
+      - key: BANK_PUBLIC_URL
+        value: https://internet-banking-bis.onrender.com
+      # Render's proxy appends the client address to X-Forwarded-For.
+      - key: BANK_TRUSTED_PROXY_HOPS
+        value: "1"
+      # Render generates a random value; it never appears in the repository.
+      - key: BANK_RESET_RATE_KEY
+        generateValue: true

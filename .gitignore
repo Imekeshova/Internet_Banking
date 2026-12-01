@@ -18,6 +18,8 @@
 *.env
 *.env.*
 .envrc
+# The template has no secret values and belongs in the repository
+!.env.example
 
 # Credentials, private keys, and local authentication configuration
 credentials

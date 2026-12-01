@@ -459,6 +459,12 @@ def insert_audit(db: sqlite3.Connection, actor_user_id: int | None, action: str,
                (actor_user_id, action, entity_type, entity_id, details, now()))
 
 
+def session_cookie(value: str, max_age: int) -> str:
+    """Session cookie header; Secure keeps it off plain HTTP when the public address is HTTPS."""
+    secure = "; Secure" if os.environ.get("BANK_PUBLIC_URL", "").strip().lower().startswith("https://") else ""
+    return f"bank_session={value}; HttpOnly; SameSite=Strict; Path=/; Max-Age={max_age}{secure}"
+
+
 def login_attempt_keys(email: str, ip: str) -> tuple[str, str]:
     """Keyed hashes, so the attempts table stores neither email addresses nor IP addresses."""
     return tuple(hmac.new(PASSWORD_RESET_RATE_KEY, f"login-{kind}:{value}".encode(), hashlib.sha256).hexdigest()
@@ -475,6 +481,17 @@ def login_wait_seconds(db: sqlite3.Connection, email_key: str, ip_key: str, curr
         if row:
             wait = max(wait, row["attempted_at"] + LOGIN_FAILURE_WINDOW_SECONDS - current_time)
     return wait
+
+
+def record_login_failure(db: sqlite3.Connection, user: sqlite3.Row | None, email_key: str, ip_key: str,
+                         current_time: int) -> None:
+    """Count a wrong password; the failure that reaches the limit is written to the audit log."""
+    db.execute("DELETE FROM login_attempts WHERE attempted_at<=?", (current_time - LOGIN_FAILURE_WINDOW_SECONDS,))
+    db.execute("INSERT INTO login_attempts(email_key,ip_key,attempted_at) VALUES(?,?,?)", (email_key, ip_key, current_time))
+    if login_wait_seconds(db, email_key, ip_key, current_time):
+        insert_audit(db, user["id"] if user else None, "Sign-in blocked", "user", str(user["id"]) if user else "unknown",
+                     f"Sign-in was blocked for {LOGIN_FAILURE_WINDOW_SECONDS // 60} minutes after "
+                     f"{LOGIN_FAILURE_LIMIT} failed attempts.")
 
 
 # Suspicious-transfer detector: statistics and rules only. It flags, never blocks.
@@ -862,7 +879,9 @@ class Handler(BaseHTTPRequestHandler):
     server_version = "BankingDemo/2.0"
 
     def log_message(self, fmt: str, *args) -> None:
-        print(f"{self.log_date_time_string()} {self.client_address[0]} {fmt % args}")
+        # Query strings can carry reset tokens, phone numbers and card numbers: keep them out of the log.
+        message = re.sub(r"\?\S*", "?[hidden]", fmt % args)
+        print(f"{self.log_date_time_string()} {self.client_address[0]} {message}")
 
     def send_json(self, status: int, data: dict | list, extra_headers: list[tuple[str, str]] | None = None) -> None:
         raw = json.dumps(data, ensure_ascii=False).encode()
@@ -880,7 +899,7 @@ class Handler(BaseHTTPRequestHandler):
     def read_json(self) -> dict:
         try:
             length = int(self.headers.get("Content-Length", "0"))
-            if length > 16_384:
+            if not 0 <= length <= 16_384:
                 raise ValueError("Request is too large")
             payload = json.loads(self.rfile.read(length) or b"{}")
             if not isinstance(payload, dict):
@@ -1195,7 +1214,7 @@ class Handler(BaseHTTPRequestHandler):
                 insert_audit(db, user["user_id"], "User signed out", "user", str(user["user_id"]),
                              f"{user['full_name']} signed out.")
                 db.execute("DELETE FROM sessions WHERE session_id=?", (user["session_id"],))
-            self.send_json(200, {"ok": True}, [("Set-Cookie", "bank_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0")])
+            self.send_json(200, {"ok": True}, [("Set-Cookie", session_cookie("", 0))])
             return
         user = self.require_user(csrf=True)
         if not user:
@@ -1530,6 +1549,8 @@ class Handler(BaseHTTPRequestHandler):
                        (name, email, phone, current["id"]))
             db.execute("UPDATE customers SET name=? WHERE id IN (SELECT customer_id FROM accounts WHERE owner_user_id=?)",
                        (name, current["id"]))
+            if "email" in changes:  # a link sent to the previous address must stop working
+                db.execute("DELETE FROM password_reset_tokens WHERE user_id=?", (current["id"],))
             if changes:
                 insert_audit(db, current["id"], "Profile updated", "user", str(current["id"]),
                              "Updated personal information: " + ", ".join(changes) + ".")
@@ -1595,7 +1616,7 @@ class Handler(BaseHTTPRequestHandler):
             db.execute("DELETE FROM users WHERE id=?", (current["id"],))
             db.commit()
         self.send_json(200, {"ok": True, "message": "Account deleted"},
-                       [("Set-Cookie", "bank_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0")])
+                       [("Set-Cookie", session_cookie("", 0))])
 
     def request_password_reset(self) -> None:
         config = password_reset_mail_config()
@@ -1616,7 +1637,7 @@ class Handler(BaseHTTPRequestHandler):
 
         current_time = int(datetime.now(timezone.utc).timestamp())
         email_key = hmac.new(PASSWORD_RESET_RATE_KEY, b"email:" + email.encode(), hashlib.sha256).hexdigest()
-        remote_ip = str(self.client_address[0])
+        remote_ip = self.client_ip()
         ip_key = hmac.new(PASSWORD_RESET_RATE_KEY, b"ip:" + remote_ip.encode(), hashlib.sha256).hexdigest()
         delivery = None
         with DB_LOCK, connect() as db:
@@ -1717,11 +1738,22 @@ class Handler(BaseHTTPRequestHandler):
 
         with DB_LOCK, connect() as db:
             db.execute("BEGIN IMMEDIATE")
+            # This endpoint checks a password without a session, so it shares the sign-in limit.
+            current_time = int(datetime.now(timezone.utc).timestamp())
+            email_key, ip_key = login_attempt_keys(email, self.client_ip())
+            wait = login_wait_seconds(db, email_key, ip_key, current_time)
+            if wait:
+                db.rollback()
+                self.reject_blocked_login(wait)
+                return
             user = db.execute("SELECT id,full_name,password_hash FROM users WHERE email=? COLLATE NOCASE", (email,)).fetchone()
             if not user or not verify_password(old_password, user["password_hash"]):
-                db.rollback()
+                record_login_failure(db, user, email_key, ip_key, current_time)
+                db.commit()
                 self.send_json(401, {"error": "Email or old password is incorrect"})
                 return
+            db.execute("DELETE FROM login_attempts WHERE email_key=?", (email_key,))
+            db.execute("DELETE FROM password_reset_tokens WHERE user_id=?", (user["id"],))  # older links must stop working
             db.execute("UPDATE users SET password_hash=? WHERE id=?", (password_hash(new_password), user["id"]))
             db.execute("DELETE FROM sessions WHERE user_id=?", (user["id"],))
             insert_audit(db, user["id"], "Password changed", "user", str(user["id"]),
@@ -1800,14 +1832,7 @@ class Handler(BaseHTTPRequestHandler):
                     return
                 found = db.execute("SELECT * FROM users WHERE email=? COLLATE NOCASE", (email,)).fetchone()
                 if not found or not verify_password(password, found["password_hash"]):
-                    db.execute("DELETE FROM login_attempts WHERE attempted_at<=?", (current_time - LOGIN_FAILURE_WINDOW_SECONDS,))
-                    db.execute("INSERT INTO login_attempts(email_key,ip_key,attempted_at) VALUES(?,?,?)",
-                               (email_key, ip_key, current_time))
-                    if login_wait_seconds(db, email_key, ip_key, current_time):
-                        insert_audit(db, found["id"] if found else None, "Sign-in blocked", "user",
-                                     str(found["id"]) if found else "unknown",
-                                     f"Sign-in was blocked for {LOGIN_FAILURE_WINDOW_SECONDS // 60} minutes after "
-                                     f"{LOGIN_FAILURE_LIMIT} failed attempts.")
+                    record_login_failure(db, found, email_key, ip_key, current_time)
                     db.commit()
                     self.send_json(401, {"error": "Email or password is incorrect"})
                     return
@@ -1821,7 +1846,7 @@ class Handler(BaseHTTPRequestHandler):
             action = "Account registered" if path == "/api/register" else "User signed in"
             insert_audit(db, user_id, action, "user", str(user_id), f"{user['full_name']} {action.lower()}.")
             db.commit()
-        cookie = f"bank_session={sid}; HttpOnly; SameSite=Strict; Path=/; Max-Age={SESSION_SECONDS}"
+        cookie = session_cookie(sid, SESSION_SECONDS)
         self.send_json(200, {"authenticated": True, "csrfToken": csrf,
                              "user": {"name": user["full_name"], "email": user["email"], "phone": user["phone_number"], "role": user["role"]}}, [("Set-Cookie", cookie)])
 

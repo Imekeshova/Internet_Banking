@@ -11,8 +11,9 @@ import unittest
 from unittest.mock import patch
 
 PROJECT_DIR = Path(__file__).resolve().parents[1]
-if str(PROJECT_DIR) not in sys.path:
-    sys.path.insert(0, str(PROJECT_DIR))
+for path in (PROJECT_DIR, PROJECT_DIR / "src"):
+    if str(path) not in sys.path:
+        sys.path.insert(0, str(path))
 
 import server  # noqa: E402
 from tests.test_bank import ARUZHAN, DIAS, KZT, invoke  # noqa: E402

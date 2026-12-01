@@ -7,7 +7,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { spawnSync } = require('node:child_process');
 
-const modulePath = path.join(__dirname, '..', 'date-picker.js');
+const modulePath = path.join(__dirname, '..', 'src', 'date-picker.js');
 const source = fs.readFileSync(modulePath, 'utf8');
 const sandbox = vm.createContext({});
 vm.runInContext(source, sandbox);

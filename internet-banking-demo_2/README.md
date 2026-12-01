@@ -17,7 +17,7 @@ A local educational banking demo with customer registration and sign-in, account
 ```text
 internet-banking-demo_2/
 ├── tests/
-│   ├── __init__.py       # Test package marker
+│   ├── __init__.py       # Test package; adds src/ to the import path
 │   ├── test_bank.py      # Core, security, audit & reconciliation tests
 │   ├── test_analytics.py # Period boundaries, aggregation, privacy & migration
 │   ├── test_limits.py    # Invalid inputs and UTC+5 daily-limit boundaries
@@ -26,12 +26,13 @@ internet-banking-demo_2/
 │   ├── test_ui.cjs       # Localization and form behavior checks
 │   ├── test_analytics_ui.cjs # Async statistics and keyboard-focus regressions
 │   └── test_date_picker.cjs # Date parsing, leap years and timezone independence
-├── analytics.js          # Statistics rendering and API refresh
-├── analytics.css         # Statistics cards and responsive layout
-├── date-picker.js        # Localized date entry and keyboard-accessible calendar
-├── date-picker.css       # Calendar and date-field layout
-├── index.html            # Single-page web client interface
-├── server.py             # Python HTTP server, SQLite database & background worker
+├── src/
+│   ├── analytics.js      # Statistics rendering and API refresh
+│   ├── analytics.css     # Statistics cards and responsive layout
+│   ├── date-picker.js    # Localized date entry and keyboard-accessible calendar
+│   ├── date-picker.css   # Calendar and date-field layout
+│   ├── index.html        # Single-page web client interface
+│   └── server.py         # Python HTTP server, SQLite database & background worker
 ├── start.bat             # One-click Windows launcher
 └── README.md             # Project documentation
 ```
@@ -42,13 +43,13 @@ internet-banking-demo_2/
 2. Open PowerShell in `internet-banking-demo_2` and run:
 
 ```powershell
-python server.py
+python src/server.py
 ```
 
 3. Open `http://127.0.0.1:8000` in your browser.
 4. Stop the server with `Ctrl+C`.
 
-You can also double-click `start.bat`. The app creates or upgrades `banking.sqlite3` at startup and preserves existing demo balances and transfer history. To reset the entire demo, stop the server and remove `banking.sqlite3`. Set `BANK_PORT` to choose another local port or `BANK_DB` to use a different database path.
+You can also double-click `start.bat`. The app creates or upgrades `banking.sqlite3` in the project root at startup and preserves existing demo balances and transfer history. To reset the entire demo, stop the server and remove `banking.sqlite3`. Set `BANK_PORT` to choose another local port or `BANK_DB` to use a different database path.
 
 ## Demo Sign-Ins
 
@@ -266,7 +267,7 @@ AI tools were used as an assistant for drafting code and documentation. All gene
 
 ## Final Defense Demo Script (suggested order)
 
-1. Start the server (`python server.py`) and sign in as `aruzhan@example.test`.
+1. Start the server (`python src/server.py`) and sign in as `aruzhan@example.test`.
 2. Send a transfer and show `Pending` → `Completed`; open the transfer details dialog.
 3. Retry with the same reference to show no double debit; change the details to show `409 Conflict`.
 4. Send an amount above the balance to show `Failed` without balance change.

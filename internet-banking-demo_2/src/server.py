@@ -23,7 +23,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 ROOT = Path(__file__).resolve().parent
-DB_PATH = Path(os.environ.get("BANK_DB", ROOT / "banking.sqlite3"))
+DB_PATH = Path(os.environ.get("BANK_DB", ROOT.parent / "banking.sqlite3"))
 HOST = os.environ.get("BANK_HOST", "127.0.0.1")
 PORT = int(os.environ.get("BANK_PORT", "8000"))
 SESSION_SECONDS = 8 * 60 * 60

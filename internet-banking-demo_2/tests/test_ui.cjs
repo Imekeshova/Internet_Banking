@@ -5,9 +5,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
-const analytics = fs.readFileSync(path.join(__dirname, '..', 'analytics.js'), 'utf8');
-const datePicker = fs.readFileSync(path.join(__dirname, '..', 'date-picker.js'), 'utf8');
+const html = fs.readFileSync(path.join(__dirname, '..', 'src', 'index.html'), 'utf8');
+const analytics = fs.readFileSync(path.join(__dirname, '..', 'src', 'analytics.js'), 'utf8');
+const datePicker = fs.readFileSync(path.join(__dirname, '..', 'src', 'date-picker.js'), 'utf8');
 const catalogBlock = html.match(/\/\/ i18n-catalog:start([\s\S]*?)\/\/ i18n-catalog:end/);
 assert.ok(catalogBlock, 'The translation catalog must have an isolated test boundary');
 const context = vm.createContext({});

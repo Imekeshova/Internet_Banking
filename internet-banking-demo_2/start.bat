@@ -1,4 +1,4 @@
 @echo off
 cd /d "%~dp0"
-python server.py
+python src\server.py
 pause

@@ -1,0 +1,48 @@
+@startuml architecture
+title Online Banking — Architecture
+
+skinparam componentStyle rectangle
+skinparam shadowing false
+skinparam defaultTextAlignment center
+left to right direction
+
+actor "Client / Administrator" as User
+
+node "Browser" {
+  component "Web client\nsrc/index.html\nanalytics.js · date-picker.js\ndeposits.js · admin.js · CSS\nRU / KK / EN" as UI
+}
+
+cloud "Render.com\n(free web service)" as Render {
+  node "Python process: src/server.py\n(ThreadingHTTPServer, standard library only)" {
+    component "Static files\nGET /" as Static
+    component "JSON API /api/...\nlogin · register · password\naccounts · transfers · recipient-lookup\nscheduled · deposits · analytics\naudit-logs · admin/*" as API
+    component "Sessions and access control\nHttpOnly + Secure cookie\nownership checks · admin role (403)\nsign-in attempt limit (429)" as Auth
+    component "Transfer rules\nmin / max / daily limits\nidempotent request_id\nfraud risk score · ledger" as Rules
+    component "Background timers\n(threading.Timer)\npending + scheduled transfers" as Timers
+  }
+  database "SQLite\nbanking.sqlite3" as DB
+  component "seed/seed.py\ndemo users, phones,\ncards, history" as Seed
+}
+
+node "SMTP server\n(external)" as SMTP
+node "GitHub\nImekeshova/Internet_Banking" as GitHub
+
+User --> UI
+UI --> Static : HTTPS GET
+UI --> API : HTTPS fetch()\nJSON + session cookie
+API --> Auth
+API --> Rules
+Auth --> DB : sessions, users,\nlogin_attempts
+Rules --> DB : accounts, transfers,\ndeposits, ledger_entries,\naudit_logs
+Timers --> Rules
+Seed --> DB : only when the\ndatabase is empty
+API --> SMTP : password-reset link
+GitHub ..> Render : auto-deploy on push\nto main (render.yaml)
+
+note bottom of DB
+  Free plan: temporary disk.
+  After a restart the database
+  is created again from seed/.
+end note
+
+@enduml

@@ -1,0 +1,96 @@
+@startuml use_case_diagram
+title Online Banking — Use-case diagram
+
+left to right direction
+skinparam shadowing false
+skinparam usecase {
+  BackgroundColor #FFFFFF
+  BorderColor #2F4F6F
+}
+skinparam package {
+  BorderColor #8AA0B4
+}
+
+actor "Client" as Client
+actor "Administrator" as Admin
+actor "Scheduler\n(server timer)" as Scheduler <<system>>
+actor "Email service\n(SMTP)" as Email <<system>>
+
+' An administrator is a signed-in user with extra rights
+Client <|-- Admin
+
+rectangle "Online Banking system" {
+
+  package "Account access" {
+    usecase "Register" as UC_Register
+    usecase "Sign in" as UC_Login
+    usecase "Block sign-in after\n5 failed attempts" as UC_Block
+    usecase "Reset forgotten\npassword" as UC_Reset
+    usecase "Change language\nRU / KK / EN" as UC_Lang
+  }
+
+  package "Transfers" {
+    usecase "Make transfer" as UC_Transfer
+    usecase "By phone number" as UC_Phone
+    usecase "By card number" as UC_Card
+    usecase "To saved recipient" as UC_Saved
+    usecase "Check limits and\nfraud risk" as UC_Check
+    usecase "Schedule future\ntransfer" as UC_Schedule
+    usecase "Cancel scheduled\ntransfer" as UC_Cancel
+    usecase "Execute due\nscheduled transfer" as UC_Execute
+  }
+
+  package "Deposits" {
+    usecase "Open term deposit" as UC_DepOpen
+    usecase "Close term deposit" as UC_DepClose
+  }
+
+  package "History and statistics" {
+    usecase "View accounts\nand masked card" as UC_Accounts
+    usecase "Search transfer\nhistory" as UC_History
+    usecase "View weekly / monthly\nstatistics" as UC_Stats
+    usecase "Print receipt" as UC_Receipt
+  }
+
+  package "Admin panel" {
+    usecase "View all users" as UC_Users
+    usecase "Search all transfers,\nfilter by status" as UC_AllTransfers
+    usecase "View daily summary and\nsuspicious transfers" as UC_Summary
+    usecase "View audit log" as UC_Audit
+  }
+}
+
+' Client
+Client --> UC_Register
+Client --> UC_Login
+Client --> UC_Reset
+Client --> UC_Lang
+Client --> UC_Transfer
+Client --> UC_Schedule
+Client --> UC_Cancel
+Client --> UC_DepOpen
+Client --> UC_DepClose
+Client --> UC_Accounts
+Client --> UC_History
+Client --> UC_Stats
+Client --> UC_Receipt
+
+' Administrator (403 for everyone else)
+Admin --> UC_Users
+Admin --> UC_AllTransfers
+Admin --> UC_Summary
+Admin --> UC_Audit
+
+' System actors
+UC_Execute <-- Scheduler
+UC_Reset --> Email : sends reset link
+
+' Relationships between use cases
+UC_Transfer <|-- UC_Phone
+UC_Transfer <|-- UC_Card
+UC_Transfer <|-- UC_Saved
+UC_Transfer ..> UC_Check : <<include>>
+UC_Execute ..> UC_Check : <<include>>
+UC_Block ..> UC_Login : <<extend>>
+
+@enduml

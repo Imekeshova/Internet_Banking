@@ -11,6 +11,7 @@ import secrets
 import sqlite3
 import smtplib
 import ssl
+import sys
 import threading
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
@@ -23,6 +24,10 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 ROOT = Path(__file__).resolve().parent
+if str(ROOT.parent) not in sys.path:
+    sys.path.insert(0, str(ROOT.parent))  # makes the seed package importable from src/
+from seed.seed import seed_demo_data, upgrade_demo_accounts  # noqa: E402
+
 DB_PATH = Path(os.environ.get("BANK_DB", ROOT.parent / "banking.sqlite3"))
 HOST = os.environ.get("BANK_HOST", "127.0.0.1")
 PORT = int(os.environ.get("BANK_PORT", "8000"))
@@ -180,10 +185,16 @@ def mask_card(digits: str | None) -> str | None:
     return f"{digits[:4]} •••• •••• {digits[-4:]}" if digits else None
 
 
+def passes_luhn(digits: str) -> bool:
+    doubled = [int(d) * (1 + i % 2) for i, d in enumerate(reversed(digits))]
+    return sum(d - 9 if d > 9 else d for d in doubled) % 10 == 0
+
+
 def new_card_number(db: sqlite3.Connection) -> str:
     while True:
         digits = CARD_PREFIX + "".join(secrets.choice("0123456789") for _ in range(10))
-        if not db.execute("SELECT 1 FROM accounts WHERE card_number=?", (digits,)).fetchone():
+        # Real cards pass the Luhn check, so a demo number must not.
+        if not passes_luhn(digits) and not db.execute("SELECT 1 FROM accounts WHERE card_number=?", (digits,)).fetchone():
             return digits
 
 
@@ -284,6 +295,19 @@ def init_db() -> None:
             closed_at TEXT,
             payout_cents INTEGER CHECK(payout_cents IS NULL OR payout_cents >= 0)
         );
+        CREATE TABLE IF NOT EXISTS ledger_entries (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            account_id INTEGER NOT NULL REFERENCES accounts(id),
+            amount_cents INTEGER NOT NULL,
+            entry_type TEXT NOT NULL CHECK(entry_type IN ('opening','transfer_in','transfer_out','deposit_open','deposit_close')),
+            transfer_id TEXT REFERENCES transfers(request_id) ON DELETE SET NULL,
+            created_at TEXT NOT NULL,
+            CHECK(entry_type='opening' OR (entry_type IN ('transfer_in','deposit_close') AND amount_cents>0)
+                  OR (entry_type IN ('transfer_out','deposit_open') AND amount_cents<0))
+        );
+        CREATE UNIQUE INDEX IF NOT EXISTS ledger_one_opening ON ledger_entries(account_id) WHERE entry_type='opening';
+        CREATE UNIQUE INDEX IF NOT EXISTS ledger_transfer_once ON ledger_entries(transfer_id,account_id,entry_type);
+        CREATE INDEX IF NOT EXISTS ledger_by_account ON ledger_entries(account_id,created_at);
         CREATE INDEX IF NOT EXISTS deposits_by_user ON deposits(user_id, opened_at DESC);
         CREATE INDEX IF NOT EXISTS transfers_sender_created ON transfers(sender_account_id, created_at DESC);
         CREATE INDEX IF NOT EXISTS transfers_recipient_created ON transfers(recipient_account_id, created_at DESC);
@@ -339,70 +363,73 @@ def init_db() -> None:
             WHERE status='Completed' AND completed_at IS NULL""")
         db.execute("CREATE INDEX IF NOT EXISTS transfers_sender_completed ON transfers(sender_account_id,completed_at)")
 
-        sample_seeded = db.execute("SELECT 1 FROM app_meta WHERE key='sample_accounts_seeded'").fetchone()
-        seed_sample_accounts = db.execute("SELECT COUNT(*) FROM customers").fetchone()[0] == 0 and not sample_seeded
-        if seed_sample_accounts:
-            db.executemany("INSERT INTO customers(id,name,account_number) VALUES(?,?,?)", [
-                (1, "Aruzhan S.", "KZ•• 1042"), (2, "Dias T.", "KZ•• 8821"), (3, "Amina K.", "KZ•• 3307")
-            ])
-            db.executemany("INSERT INTO accounts(id,customer_id,label,balance_cents) VALUES(?,?,?,?)", [
-                (1, 1, "Everyday account", 10_000_000),
-                (2, 2, "Everyday account", 2_500_000),
-                (3, 3, "Savings account", 7_500_000)
-            ])
-        db.execute("INSERT OR IGNORE INTO app_meta(key,value) VALUES('sample_accounts_seeded','true')")
-
-        # Give the three original sample customers persistent local-demo sign-in credentials.
-        demo_users = {
-            1: ("Aruzhan S.", "aruzhan@example.test", "DemoPass!23"),
-            2: ("Dias T.", "dias@example.test", "DemoPass!23"),
-            3: ("Amina K.", "amina@example.test", "DemoPass!23")
-        }
-        for customer in db.execute("SELECT id,name FROM customers").fetchall():
-            cid = customer["id"]
-            linked_user = db.execute("SELECT owner_user_id FROM accounts WHERE customer_id=? AND owner_user_id IS NOT NULL LIMIT 1",
-                                     (cid,)).fetchone()
-            if linked_user:
-                continue
-            display, email, demo_password = demo_users.get(
-                cid, (customer["name"], f"demo{cid}@example.test", "DemoPass!23")
-            )
-            if not db.execute("SELECT 1 FROM users WHERE email=? COLLATE NOCASE", (email,)).fetchone():
-                db.execute("INSERT INTO users(full_name,email,password_hash,role,created_at) VALUES(?,?,?,?,?)",
-                           (display, email, password_hash(demo_password), "customer", now()))
-            user_id = db.execute("SELECT id FROM users WHERE email=? COLLATE NOCASE", (email,)).fetchone()[0]
-            db.execute("UPDATE accounts SET owner_user_id=? WHERE customer_id=? AND owner_user_id IS NULL", (user_id, cid))
-        db.execute("UPDATE users SET role='admin' WHERE email='aruzhan@example.test' COLLATE NOCASE")
-
-        # Demo customers get fictional phone and card numbers so transfers by phone
-        # or card can be shown right after sign-in. Existing values are never replaced.
-        demo_contacts = {
-            "aruzhan@example.test": ("+77011001042", 1, "4400430010421042"),
-            "dias@example.test": ("+77012008821", 2, "4400430088218821"),
-            "amina@example.test": ("+77013003307", 3, "4400430033073307"),
-        }
-        for email, (phone, account_id, card) in demo_contacts.items():
-            db.execute("""UPDATE users SET phone_number=? WHERE email=? COLLATE NOCASE AND phone_number IS NULL
-                AND NOT EXISTS (SELECT 1 FROM users WHERE phone_number=?)""", (phone, email, phone))
-            db.execute("""UPDATE accounts SET card_number=? WHERE id=? AND card_number IS NULL
-                AND owner_user_id=(SELECT id FROM users WHERE email=? COLLATE NOCASE)
-                AND NOT EXISTS (SELECT 1 FROM accounts WHERE card_number=?)""", (card, account_id, email, card))
-        for row in db.execute("SELECT id FROM accounts WHERE card_number IS NULL").fetchall():
-            db.execute("UPDATE accounts SET card_number=? WHERE id=?", (new_card_number(db), row["id"]))
-
-        if seed_sample_accounts and db.execute("SELECT COUNT(*) FROM transfers").fetchone()[0] == 0:
-            timestamp = now()
-            db.execute("UPDATE accounts SET balance_cents=balance_cents-1000000 WHERE id=1")
-            db.execute("UPDATE accounts SET balance_cents=balance_cents+1000000 WHERE id=2")
-            db.executemany("""INSERT INTO transfers(request_id,sender_account_id,recipient_account_id,amount_cents,status,
-                created_at,checked_at,completed_at,failure_reason,description,scheduled_for) VALUES(?,?,?,?,?,?,?,?,?,?,?)""", [
-                ("TR-DEMO-COMPLETE", 1, 2, 1_000_000, "Completed", timestamp, timestamp, timestamp, None,
-                 "Monthly allowance", None),
-                ("TR-DEMO-FAILED", 1, 2, 15_000_000, "Failed", timestamp, timestamp, None, "Insufficient funds",
-                 "Utility bills", None)
-            ])
+        db.execute("BEGIN IMMEDIATE")
+        try:
+            sample_seeded = db.execute("SELECT 1 FROM app_meta WHERE key='sample_accounts_seeded'").fetchone()
+            if not sample_seeded and db.execute("SELECT COUNT(*) FROM customers").fetchone()[0] == 0:
+                seed_demo_data(db, datetime.now(timezone.utc), password_hash, assess_risk, add_ledger_entry)
+            db.execute("INSERT OR IGNORE INTO app_meta(key,value) VALUES('sample_accounts_seeded','true')")
+            upgrade_demo_accounts(db, now(), password_hash)
+            for row in db.execute("SELECT id FROM accounts WHERE card_number IS NULL").fetchall():
+                db.execute("UPDATE accounts SET card_number=? WHERE id=?", (new_card_number(db), row["id"]))
+            backfill_ledger(db)
+            db.commit()
+        except BaseException:
+            db.rollback()
+            raise
 
         db.execute("DELETE FROM sessions WHERE expires_at <= ?", (int(datetime.now(timezone.utc).timestamp()),))
+
+
+# Every balance change is also a signed ledger entry, so for each account
+# SUM(amount_cents) must equal accounts.balance_cents.
+RECONCILIATION_SQL = """
+    SELECT a.id account_id, a.balance_cents,
+        COALESCE(SUM(CASE WHEN l.entry_type='opening' THEN l.amount_cents END),0) opening_cents,
+        COALESCE(SUM(CASE WHEN l.entry_type='transfer_in' THEN l.amount_cents END),0) transfer_in_cents,
+        COALESCE(SUM(CASE WHEN l.entry_type='transfer_out' THEN l.amount_cents END),0) transfer_out_cents,
+        COALESCE(SUM(CASE WHEN l.entry_type IN ('deposit_open','deposit_close') THEN l.amount_cents END),0) deposit_cents,
+        a.balance_cents-COALESCE(SUM(l.amount_cents),0) difference_cents
+    FROM accounts a LEFT JOIN ledger_entries l ON l.account_id=a.id
+    GROUP BY a.id ORDER BY a.id
+"""
+
+
+def add_ledger_entry(db: sqlite3.Connection, account_id: int, amount_cents: int, entry_type: str,
+                     transfer_id: str | None = None, created_at: str | None = None) -> None:
+    """Record a signed balance change (money out is negative) in the caller's transaction."""
+    db.execute("INSERT INTO ledger_entries(account_id,amount_cents,entry_type,transfer_id,created_at) VALUES(?,?,?,?,?)",
+               (account_id, amount_cents, entry_type, transfer_id, created_at or now()))
+
+
+def reconcile_balances(db: sqlite3.Connection) -> list[sqlite3.Row]:
+    """Return one row per account; difference_cents is zero when the ledger explains the balance."""
+    return db.execute(RECONCILIATION_SQL).fetchall()
+
+
+def backfill_ledger(db: sqlite3.Connection) -> None:
+    """Create the ledger of accounts that existed before it, without changing any balance.
+
+    The opening entry is the part of the balance that the stored history does not explain.
+    """
+    accounts = db.execute("""SELECT a.id,a.balance_cents,u.created_at FROM accounts a LEFT JOIN users u ON u.id=a.owner_user_id
+        WHERE NOT EXISTS (SELECT 1 FROM ledger_entries l WHERE l.account_id=a.id AND l.entry_type='opening')""").fetchall()
+    for account in accounts:
+        account_id = account["id"]
+        for column, entry_type, sign in (("sender_account_id", "transfer_out", -1), ("recipient_account_id", "transfer_in", 1)):
+            db.execute(f"""INSERT OR IGNORE INTO ledger_entries(account_id,amount_cents,entry_type,transfer_id,created_at)
+                SELECT {column},amount_cents*?,?,request_id,COALESCE(completed_at,created_at) FROM transfers
+                WHERE {column}=? AND status='Completed'""", (sign, entry_type, account_id))
+        if not db.execute("SELECT 1 FROM ledger_entries WHERE account_id=? AND entry_type LIKE 'deposit%'", (account_id,)).fetchone():
+            db.execute("""INSERT INTO ledger_entries(account_id,amount_cents,entry_type,created_at)
+                SELECT account_id,-principal_cents,'deposit_open',opened_at FROM deposits WHERE account_id=?""", (account_id,))
+            db.execute("""INSERT INTO ledger_entries(account_id,amount_cents,entry_type,created_at)
+                SELECT account_id,payout_cents,'deposit_close',closed_at FROM deposits
+                WHERE account_id=? AND status='Closed' AND payout_cents>0""", (account_id,))
+        total, first = db.execute("SELECT COALESCE(SUM(amount_cents),0),MIN(created_at) FROM ledger_entries WHERE account_id=?",
+                                  (account_id,)).fetchone()
+        opened = min((value for value in (account["created_at"], first) if value), default=now())
+        add_ledger_entry(db, account_id, account["balance_cents"] - total, "opening", None, opened)
 
 
 def create_session(db: sqlite3.Connection, user_id: int) -> tuple[str, str]:
@@ -511,6 +538,8 @@ def process_transfer(request_id: str) -> None:
                 completed = now()
                 db.execute("UPDATE transfers SET status='Completed',checked_at=?,completed_at=? WHERE request_id=?",
                            (completed, completed, request_id))
+                add_ledger_entry(db, transfer["sender_account_id"], -transfer["amount_cents"], "transfer_out", request_id, completed)
+                add_ledger_entry(db, transfer["recipient_account_id"], transfer["amount_cents"], "transfer_in", request_id, completed)
                 insert_audit(db, sender["owner_user_id"], "Transfer completed", "transfer", request_id,
                              f"{transfer['amount_cents'] / CENT:,.2f} KZT transfer completed.")
             db.commit()
@@ -577,6 +606,8 @@ def process_scheduled_transfer(request_id: str) -> None:
                                (scheduled["amount_cents"], scheduled["sender_account_id"]))
                     db.execute("UPDATE accounts SET balance_cents=balance_cents+? WHERE id=?",
                                (scheduled["amount_cents"], scheduled["recipient_account_id"]))
+                    add_ledger_entry(db, scheduled["sender_account_id"], -scheduled["amount_cents"], "transfer_out", request_id, timestamp)
+                    add_ledger_entry(db, scheduled["recipient_account_id"], scheduled["amount_cents"], "transfer_in", request_id, timestamp)
                     db.execute("UPDATE scheduled_transfers SET status='Completed',updated_at=? WHERE request_id=?",
                                (timestamp, request_id))
                     insert_audit(db, scheduled["user_id"], "Scheduled transfer completed", "transfer", request_id,
@@ -1296,6 +1327,7 @@ class Handler(BaseHTTPRequestHandler):
             matures = add_months(opened, term)
             rate = DEPOSIT_RATES_BPS[term]
             db.execute("UPDATE accounts SET balance_cents=balance_cents-? WHERE id=?", (cents, account_id))
+            add_ledger_entry(db, account_id, -cents, "deposit_open", None, opened.isoformat())
             db.execute("""INSERT INTO deposits(request_id,user_id,account_id,principal_cents,rate_bps,term_months,status,
                 opened_at,matures_at) VALUES(?,?,?,?,?,?,'Active',?,?)""",
                        (request_id, user["user_id"], account_id, cents, rate, term,
@@ -1326,6 +1358,7 @@ class Handler(BaseHTTPRequestHandler):
                                               datetime.fromisoformat(deposit["opened_at"]), matures) if matured else 0
             payout = deposit["principal_cents"] + interest
             db.execute("UPDATE accounts SET balance_cents=balance_cents+? WHERE id=?", (payout, deposit["account_id"]))
+            add_ledger_entry(db, deposit["account_id"], payout, "deposit_close", None, closed.isoformat())
             db.execute("UPDATE deposits SET status='Closed',closed_at=?,payout_cents=? WHERE id=?",
                        (closed.isoformat(), payout, deposit["id"]))
             detail = (f"Closed deposit after maturity; {payout / CENT:,.2f} KZT including {interest / CENT:,.2f} KZT interest was returned."
@@ -1436,6 +1469,7 @@ class Handler(BaseHTTPRequestHandler):
             db.execute("DELETE FROM sessions WHERE user_id=?", (current["id"],))
             if account_ids:
                 marks = ",".join("?" for _ in account_ids)
+                db.execute(f"DELETE FROM ledger_entries WHERE account_id IN ({marks})", tuple(account_ids))
                 db.execute(f"DELETE FROM accounts WHERE id IN ({marks})", tuple(account_ids))
             for customer_id in customer_ids:
                 db.execute("DELETE FROM customers WHERE id=? AND NOT EXISTS (SELECT 1 FROM accounts WHERE customer_id=?)",
@@ -1620,8 +1654,9 @@ class Handler(BaseHTTPRequestHandler):
                 user_id = cursor.lastrowid
                 cust = db.execute("INSERT INTO customers(name,account_number) VALUES(?,?)",
                                   (name, "KZ•• " + secrets.token_hex(4).upper())).lastrowid
-                db.execute("INSERT INTO accounts(customer_id,label,balance_cents,owner_user_id,card_number) VALUES(?,?,?,?,?)",
-                           (cust, "Everyday account", 0, user_id, new_card_number(db)))
+                account_id = db.execute("INSERT INTO accounts(customer_id,label,balance_cents,owner_user_id,card_number) VALUES(?,?,?,?,?)",
+                                        (cust, "Everyday account", 0, user_id, new_card_number(db))).lastrowid
+                add_ledger_entry(db, account_id, 0, "opening")
             else:
                 found = db.execute("SELECT * FROM users WHERE email=? COLLATE NOCASE", (email,)).fetchone()
                 if not found or not verify_password(password, found["password_hash"]):

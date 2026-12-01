@@ -1,6 +1,6 @@
 """Scheduled-transfer regression checks using isolated databases and mocked timers.
 
-Run from internet-banking-demo_2: python -m unittest tests.test_scheduled -v
+Run from the repository root: python -m unittest tests.test_scheduled -v
 No test opens a network port, starts a worker thread, or uses banking.sqlite3.
 """
 from datetime import datetime, timedelta, timezone

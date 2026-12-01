@@ -2,7 +2,7 @@
 
 This table connects each requirement to the screen where it can be seen and the automated test that checks it. The first requirements come from our earlier labs (problem statement, transfer requirements and data-quality audit); later rows were added as the system grew.
 
-Tests are in [`internet-banking-demo_2/tests/`](../internet-banking-demo_2/tests/). Run them with `python -m unittest discover -s tests -t .` and `node --test tests/*.cjs` from `internet-banking-demo_2`.
+Tests are in [`tests/`](../tests/). Run them with `python -m unittest discover -s tests -t .` and `node --test tests/*.cjs` from the repository root.
 
 ## Transfers
 

@@ -15,7 +15,7 @@ A local educational banking demo with customer registration and sign-in, account
 ## Project Structure
 
 ```text
-internet-banking-demo_2/
+Internet_Banking/
 ├── tests/
 │   ├── __init__.py       # Test package; adds src/ to the import path
 │   ├── test_bank.py      # Core, security, audit & reconciliation tests
@@ -40,7 +40,7 @@ internet-banking-demo_2/
 ## Run on Windows
 
 1. Install **Python 3.10** or newer.
-2. Open PowerShell in `internet-banking-demo_2` and run:
+2. Open PowerShell in the repository root and run:
 
 ```powershell
 python src/server.py
@@ -49,7 +49,7 @@ python src/server.py
 3. Open `http://127.0.0.1:8000` in your browser.
 4. Stop the server with `Ctrl+C`.
 
-You can also double-click `start.bat`. The app creates or upgrades `banking.sqlite3` in the project root at startup and preserves existing demo balances and transfer history. To reset the entire demo, stop the server and remove `banking.sqlite3`. Set `BANK_PORT` to choose another local port or `BANK_DB` to use a different database path.
+You can also double-click `start.bat`. The app creates or upgrades `banking.sqlite3` in the repository root at startup and preserves existing demo balances and transfer history. To reset the entire demo, stop the server and remove `banking.sqlite3`. Set `BANK_PORT` to choose another local port or `BANK_DB` to use a different database path.
 
 ## Demo Sign-Ins
 
@@ -183,7 +183,7 @@ The project includes an automated test suite that runs against an isolated tempo
 
 ### Run Tests
 
-From `internet-banking-demo_2`:
+From the repository root:
 
 ```powershell
 python -m unittest discover -v

@@ -14,7 +14,7 @@ Build a demo internet bank in which a customer can send money safely, check its 
 
 ## Objectives
 
-Each objective can be checked in the running system or by an automated test in [`internet-banking-demo_2/tests/`](../internet-banking-demo_2/tests/).
+Each objective can be checked in the running system or by an automated test in [`tests/`](../tests/).
 
 | # | Objective | How it is checked |
 |---|---|---|

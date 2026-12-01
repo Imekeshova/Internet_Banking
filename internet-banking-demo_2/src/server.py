@@ -20,7 +20,7 @@ from email.utils import formataddr
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 ROOT = Path(__file__).resolve().parent
 DB_PATH = Path(os.environ.get("BANK_DB", ROOT.parent / "banking.sqlite3"))
@@ -151,6 +151,37 @@ def normalize_phone(value) -> str | None:
     return "+" + digits
 
 
+CARD_PREFIX = "440043"  # Fictional demo range; these numbers are not real bank cards.
+
+
+def normalize_card(value) -> str | None:
+    """Return the 16 digits of a demo card number, accepting spaces or dashes between groups."""
+    if value is None or value == "":
+        return None
+    if not isinstance(value, str) or len(value) > 32 or not re.fullmatch(r"[0-9\s-]+", value):
+        raise ValueError("Enter a valid 16-digit card number")
+    digits = re.sub(r"[^0-9]", "", value)
+    if len(digits) != 16:
+        raise ValueError("Enter a valid 16-digit card number")
+    return digits
+
+
+def format_card(digits: str | None) -> str | None:
+    return " ".join(digits[i:i + 4] for i in range(0, 16, 4)) if digits else None
+
+
+def mask_card(digits: str | None) -> str | None:
+    """Show only the first four and last four digits, as printed on receipts."""
+    return f"{digits[:4]} •••• •••• {digits[-4:]}" if digits else None
+
+
+def new_card_number(db: sqlite3.Connection) -> str:
+    while True:
+        digits = CARD_PREFIX + "".join(secrets.choice("0123456789") for _ in range(10))
+        if not db.execute("SELECT 1 FROM accounts WHERE card_number=?", (digits,)).fetchone():
+            return digits
+
+
 def table_columns(db: sqlite3.Connection, table: str) -> set[str]:
     return {row["name"] for row in db.execute(f"PRAGMA table_info({table})")}
 
@@ -248,6 +279,9 @@ def init_db() -> None:
         account_columns = table_columns(db, "accounts")
         if "owner_user_id" not in account_columns:
             db.execute("ALTER TABLE accounts ADD COLUMN owner_user_id INTEGER REFERENCES users(id)")
+        if "card_number" not in account_columns:
+            db.execute("ALTER TABLE accounts ADD COLUMN card_number TEXT")
+        db.execute("CREATE UNIQUE INDEX IF NOT EXISTS accounts_card_unique ON accounts(card_number) WHERE card_number IS NOT NULL")
         transfer_columns = table_columns(db, "transfers")
         if "description" not in transfer_columns:
             db.execute("ALTER TABLE transfers ADD COLUMN description TEXT NOT NULL DEFAULT ''")
@@ -319,6 +353,22 @@ def init_db() -> None:
             user_id = db.execute("SELECT id FROM users WHERE email=? COLLATE NOCASE", (email,)).fetchone()[0]
             db.execute("UPDATE accounts SET owner_user_id=? WHERE customer_id=? AND owner_user_id IS NULL", (user_id, cid))
         db.execute("UPDATE users SET role='admin' WHERE email='aruzhan@example.test' COLLATE NOCASE")
+
+        # Demo customers get fictional phone and card numbers so transfers by phone
+        # or card can be shown right after sign-in. Existing values are never replaced.
+        demo_contacts = {
+            "aruzhan@example.test": ("+77011001042", 1, "4400430010421042"),
+            "dias@example.test": ("+77012008821", 2, "4400430088218821"),
+            "amina@example.test": ("+77013003307", 3, "4400430033073307"),
+        }
+        for email, (phone, account_id, card) in demo_contacts.items():
+            db.execute("""UPDATE users SET phone_number=? WHERE email=? COLLATE NOCASE AND phone_number IS NULL
+                AND NOT EXISTS (SELECT 1 FROM users WHERE phone_number=?)""", (phone, email, phone))
+            db.execute("""UPDATE accounts SET card_number=? WHERE id=? AND card_number IS NULL
+                AND owner_user_id=(SELECT id FROM users WHERE email=? COLLATE NOCASE)
+                AND NOT EXISTS (SELECT 1 FROM accounts WHERE card_number=?)""", (card, account_id, email, card))
+        for row in db.execute("SELECT id FROM accounts WHERE card_number IS NULL").fetchall():
+            db.execute("UPDATE accounts SET card_number=? WHERE id=?", (new_card_number(db), row["id"]))
 
         if seed_sample_accounts and db.execute("SELECT COUNT(*) FROM transfers").fetchone()[0] == 0:
             timestamp = now()
@@ -718,12 +768,17 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/api/accounts":
             with connect() as db:
-                rows = db.execute("""SELECT a.id,a.label,a.balance_cents,c.account_number,u.full_name
+                rows = db.execute("""SELECT a.id,a.label,a.balance_cents,a.card_number,c.account_number,u.full_name
                     FROM accounts a JOIN customers c ON c.id=a.customer_id
                     LEFT JOIN users u ON u.id=a.owner_user_id
                     WHERE a.owner_user_id=? ORDER BY a.id""", (user["user_id"],)).fetchall()
                 self.send_json(200, [{"id": r["id"], "label": r["label"], "balance": r["balance_cents"] / CENT,
-                                     "number": r["account_number"], "name": r["full_name"]} for r in rows])
+                                     "number": r["account_number"], "name": r["full_name"],
+                                     "card": format_card(r["card_number"]), "cardMasked": mask_card(r["card_number"])}
+                                    for r in rows])
+            return
+        if path == "/api/recipient-lookup":
+            self.lookup_recipient(user)
             return
         if path == "/api/recipients":
             with connect() as db:
@@ -807,6 +862,42 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(200, result)
             return
         self.send_json(404, {"error": "Not found"})
+
+    @staticmethod
+    def resolve_recipient(db: sqlite3.Connection, user_id: int, phone: str | None, card: str | None,
+                          account_id: int | None) -> tuple[sqlite3.Row | None, str]:
+        """Find the receiving account by phone (primary account), card number or saved account ID."""
+        if phone:
+            row = db.execute("""SELECT a.* FROM users u JOIN accounts a ON a.owner_user_id=u.id
+                WHERE u.phone_number=? AND u.id<>? ORDER BY a.id LIMIT 1""", (phone, user_id)).fetchone()
+            return row, "No account was found for this phone number"
+        if card:
+            row = db.execute("SELECT * FROM accounts WHERE card_number=? AND owner_user_id IS NOT NULL", (card,)).fetchone()
+            return row, "No account was found for this card number"
+        row = db.execute("SELECT * FROM accounts WHERE id=?", (account_id,)).fetchone()
+        return row, "Choose one of your accounts and a different recipient"
+
+    def lookup_recipient(self, user: sqlite3.Row) -> None:
+        """Show who will receive the money before the customer confirms the transfer."""
+        query = parse_qs(urlparse(self.path).query)
+        try:
+            phone = normalize_phone(query.get("phone", [""])[0])
+            card = None if phone else normalize_card(query.get("card", [""])[0])
+            if not phone and not card:
+                raise ValueError("Enter a phone number or choose a recipient.")
+        except ValueError as exc:
+            self.send_json(400, {"error": str(exc)})
+            return
+        with connect() as db:
+            recipient, missing = self.resolve_recipient(db, user["user_id"], phone, card, None)
+            if not recipient:
+                self.send_json(404, {"error": missing})
+                return
+            row = db.execute("""SELECT COALESCE(u.full_name,c.name) name,c.account_number,a.card_number
+                FROM accounts a JOIN customers c ON c.id=a.customer_id LEFT JOIN users u ON u.id=a.owner_user_id
+                WHERE a.id=?""", (recipient["id"],)).fetchone()
+        self.send_json(200, {"name": row["name"], "number": row["account_number"], "cardMasked": mask_card(row["card_number"]),
+                             "ownAccount": recipient["owner_user_id"] == user["user_id"]})
 
     @staticmethod
     def user_account_ids(user_id: int) -> list[int]:
@@ -929,7 +1020,8 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("Transfer reference is invalid. Please start a new transfer")
             sender_id = account_id_from(payload.get("fromAccountId", 0))
             recipient_phone = normalize_phone(payload.get("recipientPhone"))
-            recipient_id = None if recipient_phone else account_id_from(payload.get("toAccountId", 0))
+            recipient_card = None if recipient_phone else normalize_card(payload.get("recipientCard"))
+            recipient_id = None if recipient_phone or recipient_card else account_id_from(payload.get("toAccountId", 0))
             cents = cents_from(payload.get("amount", 0))
             description = str(payload.get("description", "")).strip()
             if len(description) > 200:
@@ -941,16 +1033,11 @@ class Handler(BaseHTTPRequestHandler):
         with DB_LOCK, connect() as db:
             db.execute("BEGIN IMMEDIATE")
             sender = db.execute("SELECT * FROM accounts WHERE id=? AND owner_user_id=?", (sender_id, user["user_id"])).fetchone()
-            if recipient_phone:
-                recipient = db.execute("""SELECT a.* FROM users u JOIN accounts a ON a.owner_user_id=u.id
-                    WHERE u.phone_number=? AND u.id<>? ORDER BY a.id LIMIT 1""",
-                                       (recipient_phone, user["user_id"])).fetchone()
-                recipient_id = recipient["id"] if recipient else None
-            else:
-                recipient = db.execute("SELECT * FROM accounts WHERE id=?", (recipient_id,)).fetchone()
+            recipient, missing = self.resolve_recipient(db, user["user_id"], recipient_phone, recipient_card, recipient_id)
+            recipient_id = recipient["id"] if recipient else None
             if not sender or not recipient or sender_id == recipient_id:
                 db.rollback()
-                message = "No account was found for this phone number" if recipient_phone and not recipient else "Choose one of your accounts and a different recipient"
+                message = missing if not recipient else "Choose one of your accounts and a different recipient"
                 self.send_json(400, {"error": message})
                 return
 
@@ -1024,7 +1111,8 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("Transfer reference is invalid. Please start a new transfer")
             sender_id = account_id_from(payload.get("fromAccountId", 0))
             recipient_phone = normalize_phone(payload.get("recipientPhone"))
-            recipient_id = None if recipient_phone else account_id_from(payload.get("toAccountId", 0))
+            recipient_card = None if recipient_phone else normalize_card(payload.get("recipientCard"))
+            recipient_id = None if recipient_phone or recipient_card else account_id_from(payload.get("toAccountId", 0))
             cents = cents_from(payload.get("amount", 0))
             reminder = str(payload.get("reminderNote", "")).strip()
             due = parse_scheduled_for(str(payload.get("scheduledFor", "")))
@@ -1050,18 +1138,13 @@ class Handler(BaseHTTPRequestHandler):
             db.execute("BEGIN IMMEDIATE")
             sender = db.execute("SELECT id FROM accounts WHERE id=? AND owner_user_id=?",
                                 (sender_id, user["user_id"])).fetchone()
-            if recipient_phone:
-                recipient = db.execute("""SELECT a.id FROM users u JOIN accounts a ON a.owner_user_id=u.id
-                    WHERE u.phone_number=? AND u.id<>? ORDER BY a.id LIMIT 1""",
-                                       (recipient_phone, user["user_id"])).fetchone()
-                recipient_id = recipient["id"] if recipient else None
-            else:
-                recipient = db.execute("SELECT id FROM accounts WHERE id=?", (recipient_id,)).fetchone()
+            recipient, missing = self.resolve_recipient(db, user["user_id"], recipient_phone, recipient_card, recipient_id)
+            recipient_id = recipient["id"] if recipient else None
             used = db.execute("SELECT 1 FROM transfers WHERE request_id=? UNION SELECT 1 FROM scheduled_transfers WHERE request_id=?",
                               (request_id, request_id)).fetchone()
             if not sender or not recipient or sender_id == recipient_id:
                 db.rollback()
-                message = "No account was found for this phone number" if recipient_phone and not recipient else "Choose one of your accounts and a different recipient"
+                message = missing if not recipient else "Choose one of your accounts and a different recipient"
                 self.send_json(400, {"error": message})
                 return
             if used:
@@ -1366,8 +1449,8 @@ class Handler(BaseHTTPRequestHandler):
                 user_id = cursor.lastrowid
                 cust = db.execute("INSERT INTO customers(name,account_number) VALUES(?,?)",
                                   (name, "KZ•• " + secrets.token_hex(4).upper())).lastrowid
-                db.execute("INSERT INTO accounts(customer_id,label,balance_cents,owner_user_id) VALUES(?,?,?,?)",
-                           (cust, "Everyday account", 0, user_id))
+                db.execute("INSERT INTO accounts(customer_id,label,balance_cents,owner_user_id,card_number) VALUES(?,?,?,?,?)",
+                           (cust, "Everyday account", 0, user_id, new_card_number(db)))
             else:
                 found = db.execute("SELECT * FROM users WHERE email=? COLLATE NOCASE", (email,)).fetchone()
                 if not found or not verify_password(password, found["password_hash"]):

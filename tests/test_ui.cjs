@@ -898,3 +898,14 @@ test('Admin tab is available to administrators only and closes with the session'
   assert.ok(app.get('adminTab').classList.contains('hidden'));
   assert.ok(app.get('adminPanel').classList.contains('hidden'));
 });
+
+test('Sign-in limit messages are translated in every language without losing values', () => {
+  const app = appHarness();
+  for (const language of ['en', 'ru', 'kk']) {
+    app.run(`language = '${language}'`);
+    const expected = (key, values) => Object.entries(values).reduce((text, [name, value]) => text.replace(`{${name}}`, value), catalog[language][key]);
+    assert.equal(app.run("systemText('Too many failed sign-in attempts. Try again in 14 min')"), expected('loginBlocked', {minutes: 14}));
+    assert.equal(app.run("auditDetails('Sign-in was blocked for 15 minutes after 5 failed attempts.')"), expected('auditLoginBlockedDetails', {minutes: 15, count: 5}));
+  }
+  assert.equal(app.run("AUDIT_ACTIONS['Sign-in blocked']"), 'auditLoginBlocked');
+});

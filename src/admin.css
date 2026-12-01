@@ -1,0 +1,11 @@
+.adm-heading{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:14px}.adm-heading h2{margin:0;font-size:27px;letter-spacing:-.7px}.adm-heading p{margin:3px 0 0;font-size:12px;color:var(--muted)}
+#admNotice{margin:0 0 14px}
+.adm-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}.adm-total{padding:18px 20px;min-width:0}.adm-value{font-size:24px;font-weight:750;letter-spacing:-.6px;margin-top:5px;overflow-wrap:anywhere}
+.adm-section{padding:22px 24px;margin-top:20px;min-width:0}.adm-section h3{margin:0;font-size:17px;letter-spacing:-.3px}
+.adm-filters{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) auto;gap:10px;align-items:center;margin-bottom:10px}.adm-filters input[type=search],.adm-filters select{width:100%;min-width:0;padding:8px 10px;font-size:13px}.adm-check{display:flex;align-items:center;gap:7px;font-size:13px}
+.adm-scroll{overflow-x:auto}.adm-scroll .table{min-width:760px}.adm-scroll .table td{vertical-align:top}.adm-scroll .table th:nth-child(2),.adm-scroll .table td:nth-child(2){display:table-cell}
+.adm-reference{overflow-wrap:anywhere;max-width:230px}.adm-account+.adm-account{margin-top:8px}.adm-account{white-space:nowrap}
+.adm-risk{margin-top:7px;padding:7px 9px;border-radius:8px;background:#fdf0ee;color:#8f2f27;font-size:11px;max-width:230px}
+.adm-pages{display:flex;justify-content:flex-end;gap:14px;margin-top:10px}.adm-pages button:disabled{opacity:.4;cursor:default}
+@media(max-width:820px){.adm-summary{grid-template-columns:repeat(2,minmax(0,1fr))}.adm-filters{grid-template-columns:1fr}}
+@media(max-width:520px){.adm-section{padding:18px 16px}.adm-total{padding:14px}.adm-value{font-size:19px}.adm-heading h2{font-size:23px}.bank-navigation{overflow-x:auto}.bank-tabs{gap:18px}.bank-tabs button{white-space:nowrap}}

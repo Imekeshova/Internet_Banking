@@ -767,6 +767,65 @@ def transfer_analytics(user_id: int) -> dict:
     return {"currency": "KZT", "timeZone": "UTC+5", "asOf": as_of, "week": week, "month": month}
 
 
+# Administrator panel: read-only views of the whole bank. Handler.admin_get checks the role first.
+ADMIN_STATUSES = ("Pending", "Completed", "Failed", "Scheduled", "Cancelled")
+ADMIN_PAGE_SIZE = 50
+ADMIN_SEARCH_LENGTH = 100
+
+
+def admin_summary() -> dict:
+    start_utc, end_utc = local_day_bounds_utc()
+    with connect() as db:
+        users = db.execute("SELECT COUNT(*) FROM users").fetchone()[0]
+        transfers, suspicious = db.execute("SELECT COUNT(*),COALESCE(SUM(risk_score>0),0) FROM transfers").fetchone()
+        scheduled = db.execute("SELECT COUNT(*) FROM scheduled_transfers WHERE status='Scheduled'").fetchone()[0]
+        today_count, today_cents = db.execute("""SELECT COUNT(*),COALESCE(SUM(amount_cents),0) FROM transfers
+            WHERE status='Completed' AND datetime(completed_at)>=datetime(?) AND datetime(completed_at)<datetime(?)""",
+                                              (start_utc, end_utc)).fetchone()
+    return {"users": users, "transfers": transfers, "scheduled": scheduled, "suspicious": suspicious,
+            "todayCount": today_count, "todayAmount": today_cents / CENT}
+
+
+def admin_users() -> list[dict]:
+    """Every user with masked cards; password hashes and balances are never selected."""
+    with connect() as db:
+        users = db.execute("SELECT id,full_name,email,phone_number,role,created_at FROM users ORDER BY id").fetchall()
+        accounts = db.execute("""SELECT a.owner_user_id,a.label,a.card_number,c.account_number FROM accounts a
+            JOIN customers c ON c.id=a.customer_id WHERE a.owner_user_id IS NOT NULL ORDER BY a.id""").fetchall()
+    return [{"id": u["id"], "name": u["full_name"], "email": u["email"], "phone": u["phone_number"], "role": u["role"],
+             "createdAt": u["created_at"],
+             "accounts": [{"label": a["label"], "number": a["account_number"], "cardMasked": mask_card(a["card_number"])}
+                          for a in accounts if a["owner_user_id"] == u["id"]]} for u in users]
+
+
+def admin_transfers(status: str, search: str, flagged: bool, offset: int) -> dict:
+    """One page of all transfers and scheduled instructions, newest first."""
+    names = """x.request_id,x.amount_cents,x.status,x.created_at,x.failure_reason,x.scheduled_for,
+        COALESCE(su.full_name,sc.name) sender_name,sc.account_number sender_number,
+        COALESCE(ru.full_name,rc.name) recipient_name,rc.account_number recipient_number"""
+    joins = """JOIN accounts sa ON sa.id=x.sender_account_id JOIN customers sc ON sc.id=sa.customer_id
+        LEFT JOIN users su ON su.id=sa.owner_user_id
+        JOIN accounts ra ON ra.id=x.recipient_account_id JOIN customers rc ON rc.id=ra.customer_id
+        LEFT JOIN users ru ON ru.id=ra.owner_user_id"""
+    with connect() as db:
+        rows = db.execute(f"SELECT {names},x.description,x.risk_score,x.risk_reason FROM transfers x {joins}").fetchall()
+        # A completed instruction already has its own row in transfers.
+        rows += db.execute(f"""SELECT {names},x.reminder_note description,0 risk_score,'' risk_reason
+            FROM scheduled_transfers x {joins} WHERE x.status<>'Completed'""").fetchall()
+    needle = search.casefold()  # SQLite's LIKE ignores case only for ASCII, so match Cyrillic here.
+    fields = ("request_id", "sender_name", "sender_number", "recipient_name", "recipient_number", "description")
+    found = [row for row in rows if (not status or row["status"] == status) and (not flagged or row["risk_score"] > 0)
+             and (not needle or any(needle in row[field].casefold() for field in fields))]
+    found.sort(key=lambda row: (datetime.fromisoformat(row["created_at"]), row["request_id"]), reverse=True)
+    return {"total": len(found), "offset": offset, "pageSize": ADMIN_PAGE_SIZE, "transfers": [
+        {"requestId": row["request_id"], "from": row["sender_name"], "fromNumber": row["sender_number"],
+         "to": row["recipient_name"], "toNumber": row["recipient_number"], "amount": row["amount_cents"] / CENT,
+         "status": row["status"], "description": row["description"], "createdAt": row["created_at"],
+         "scheduledFor": row["scheduled_for"], "failureReason": row["failure_reason"],
+         "riskScore": row["risk_score"], "riskReasons": [r for r in row["risk_reason"].split("; ") if r]}
+        for row in found[offset:offset + ADMIN_PAGE_SIZE]]}
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "BankingDemo/2.0"
 
@@ -832,6 +891,8 @@ class Handler(BaseHTTPRequestHandler):
             "/date-picker.css": ("date-picker.css", "text/css; charset=utf-8"),
             "/deposits.js": ("deposits.js", "text/javascript; charset=utf-8"),
             "/deposits.css": ("deposits.css", "text/css; charset=utf-8"),
+            "/admin.js": ("admin.js", "text/javascript; charset=utf-8"),
+            "/admin.css": ("admin.css", "text/css; charset=utf-8"),
         }
         if path in public_files:
             filename, content_type = public_files[path]
@@ -857,6 +918,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/api/profile":
             self.send_json(200, {"name": user["full_name"], "email": user["email"], "phone": user["phone_number"], "role": user["role"]})
+            return
+        if path.startswith("/api/admin/"):
+            self.admin_get(path, user)
             return
         if path == "/api/analytics":
             self.send_json(200, transfer_analytics(user["user_id"]))
@@ -1006,6 +1070,28 @@ class Handler(BaseHTTPRequestHandler):
                 WHERE a.id=?""", (recipient["id"],)).fetchone()
         self.send_json(200, {"name": row["name"], "number": row["account_number"], "cardMasked": mask_card(row["card_number"]),
                              "ownAccount": recipient["owner_user_id"] == user["user_id"]})
+
+    def admin_get(self, path: str, user: sqlite3.Row) -> None:
+        """Every administrator endpoint passes this role check; hiding the tab is not access control."""
+        if user["role"] != "admin":
+            self.send_json(403, {"error": "Administrator access is required"})
+            return
+        if path == "/api/admin/summary":
+            self.send_json(200, admin_summary())
+        elif path == "/api/admin/users":
+            self.send_json(200, admin_users())
+        elif path == "/api/admin/transfers":
+            query = parse_qs(urlparse(self.path).query)
+            status = query.get("status", [""])[0]
+            search = query.get("q", [""])[0].strip()
+            offset = query.get("offset", ["0"])[0]
+            if (status and status not in ADMIN_STATUSES) or len(search) > ADMIN_SEARCH_LENGTH \
+                    or not re.fullmatch(r"[0-9]{1,9}", offset):
+                self.send_json(400, {"error": "Invalid filter"})
+                return
+            self.send_json(200, admin_transfers(status, search, query.get("flagged", [""])[0] == "1", int(offset)))
+        else:
+            self.send_json(404, {"error": "Not found"})
 
     @staticmethod
     def user_account_ids(user_id: int) -> list[int]:

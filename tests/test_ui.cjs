@@ -19,6 +19,10 @@ const deposits = fs.readFileSync(path.join(__dirname, '..', 'src', 'deposits.js'
 const depositsCatalog = deposits.match(/\/\/ deposits-catalog:start([\s\S]*?)\/\/ deposits-catalog:end/);
 assert.ok(depositsCatalog, 'Deposit translations must also have a test boundary');
 vm.runInContext(depositsCatalog[1], context);
+const admin = fs.readFileSync(path.join(__dirname, '..', 'src', 'admin.js'), 'utf8');
+const adminCatalog = admin.match(/\/\/ admin-catalog:start([\s\S]*?)\/\/ admin-catalog:end/);
+assert.ok(adminCatalog, 'Admin translations must also have a test boundary');
+vm.runInContext(adminCatalog[1], context);
 const catalog = context.catalog;
 const keys = Object.keys(catalog.en).sort();
 const parameters = text => [...new Set([...text.matchAll(/\{(\w+)\}/g)].map(m => m[1]))].sort();
@@ -54,7 +58,7 @@ test('Russian and Kazakh text survives UTF-8 file writing', () => {
 });
 
 test('Every literal translation key used by markup or JavaScript exists', () => {
-  const sources = html + analytics + datePicker + deposits;
+  const sources = html + analytics + datePicker + deposits + admin;
   const referenced = [
     ...[...sources.matchAll(/data-i18n(?:-[\w-]+)?="([\w.-]+)"/g)].map(m => m[1]),
     ...[...sources.matchAll(/\bt\(\s*['"]([\w.-]+)['"]/g)].map(m => m[1]),
@@ -87,6 +91,7 @@ test('Inline application scripts parse before reaching the browser', () => {
   }
   new vm.Script(analytics);
   new vm.Script(datePicker);
+  new vm.Script(admin);
 });
 
 // Execute the application's functions against a small DOM adapter. No server,
@@ -879,4 +884,17 @@ test('Recipient preview and card number display are translated and reset on sign
   assert.equal(app.run('showFullCard'), false);
   assert.equal(app.get('recipientCard').value, '');
   assert.equal(app.get('recipientPreview').classList.contains('hidden'), true);
+});
+
+test('Admin tab is available to administrators only and closes with the session', () => {
+  const app = appHarness();
+  for (const role of ['customer', 'admin']) {
+    app.run(`currentUser = {name:'A', email:'a@example.test', role:'${role}'}; syncUserIdentity(); setBankView('admin')`);
+    assert.equal(app.get('adminTab').classList.contains('hidden'), role !== 'admin', role);
+    assert.equal(app.get('adminPanel').classList.contains('hidden'), role !== 'admin', role);
+    assert.equal(app.run('currentBankView'), role === 'admin' ? 'admin' : 'overview');
+  }
+  app.run('resetBankState()');
+  assert.ok(app.get('adminTab').classList.contains('hidden'));
+  assert.ok(app.get('adminPanel').classList.contains('hidden'));
 });

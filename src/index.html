@@ -22,6 +22,7 @@
   </style>
   <link rel="stylesheet" href="/analytics.css">
   <link rel="stylesheet" href="/deposits.css">
+  <link rel="stylesheet" href="/admin.css">
 </head>
 <body>
   <header class="top"><div class="brand"><div class="brandmark">↗</div><div>Northstar Bank<small data-i18n="brandSubtitle">INTERNET BANKING DEMO</small></div></div><div class="top-actions"><div class="language-control" role="group" id="languageControl" data-i18n-aria="language" aria-label="Language"><button type="button" data-language="en" lang="en" aria-pressed="true">EN</button><button type="button" data-language="ru" lang="ru" aria-pressed="false">RU</button><button type="button" data-language="kk" lang="kk" aria-pressed="false">KK</button></div><div class="topright hidden" id="userBar"><button class="hidden" id="auditToggle" type="button" data-i18n="auditLog">Audit log</button><button id="profileButton" type="button" data-i18n="profile">Personal information</button><span id="userEmail"></span><div class="avatar" id="avatar">A</div><button id="logoutButton" data-i18n="signOut">Sign out</button></div></div></header>
@@ -30,6 +31,7 @@
       <button type="button" role="tab" id="overviewTab" data-bank-view="overview" aria-controls="overviewPanel" aria-selected="true" tabindex="0" data-i18n="overviewTab">Overview</button>
       <button type="button" role="tab" id="statisticsTab" data-bank-view="statistics" aria-controls="statisticsPanel" aria-selected="false" tabindex="-1" data-i18n="statisticsTab">Statistics</button>
       <button type="button" role="tab" id="depositsTab" data-bank-view="deposits" aria-controls="depositsPanel" aria-selected="false" tabindex="-1" data-i18n="depositsTab">Deposits</button>
+      <button type="button" role="tab" class="hidden" id="adminTab" data-bank-view="admin" aria-controls="adminPanel" aria-selected="false" tabindex="-1" data-i18n="adminTab">Admin</button>
     </div>
   </nav>
   <main id="authView" class="auth-wrap hidden">
@@ -75,6 +77,7 @@
     </section>
     <section id="statisticsPanel" class="hidden" role="tabpanel" aria-labelledby="statisticsTab"></section>
     <section id="depositsPanel" class="hidden" role="tabpanel" aria-labelledby="depositsTab"></section>
+    <section id="adminPanel" class="hidden" role="tabpanel" aria-labelledby="adminTab"></section>
     <dialog class="details-dialog" id="profileDialog" aria-labelledby="profileTitle"><section class="card details-card"><div class="sectionhead"><h2 id="profileTitle" data-i18n="profileTitle">Edit personal information</h2><button class="rowaction" id="closeProfile" type="button" data-i18n="close">Close</button></div><form id="profileForm"><div class="field"><label for="profileName" data-i18n="fullName">Full name</label><input id="profileName" autocomplete="name" minlength="2" maxlength="80" required></div><div class="field"><label for="profileEmail" data-i18n="email">Email</label><input id="profileEmail" type="email" autocomplete="email" maxlength="254" required></div><div class="field"><label for="profilePhone" data-i18n="phoneNumber">Phone number</label><input id="profilePhone" type="tel" autocomplete="tel" maxlength="32" placeholder="+7 701 234 56 78" data-i18n-placeholder="phoneExample"><div class="sub" data-i18n="phoneOptionalHint">Optional phone number.</div></div><div class="field"><label for="profileCurrentPassword" data-i18n="currentPassword">Current password</label><input id="profileCurrentPassword" type="password" autocomplete="current-password" required maxlength="128"></div><button class="primary" id="saveProfile" type="submit" data-i18n="saveProfile">Save changes</button></form><button class="cancelaction" id="openDeleteAccount" type="button" data-i18n="deleteAccount">Delete account</button><div class="notice" id="profileNotice" role="status" aria-live="polite"></div></section></dialog>
     <dialog class="details-dialog" id="deleteAccountDialog" aria-labelledby="deleteAccountTitle"><section class="card details-card"><div class="sectionhead"><h2 id="deleteAccountTitle" data-i18n="deleteAccountTitle">Delete your account?</h2><button class="rowaction" id="closeDeleteAccount" type="button" data-i18n="close">Close</button></div><p data-i18n="deleteAccountWarning">Deleting removes accounts and their transfer history from this demo.</p><form id="deleteAccountForm"><div class="field"><label for="deletePassword" data-i18n="currentPassword">Current password</label><input id="deletePassword" type="password" autocomplete="current-password" required maxlength="128"></div><div class="field"><label for="deleteConfirmation" data-i18n="typeDelete">Type DELETE to confirm</label><input id="deleteConfirmation" required autocomplete="off"></div><button class="cancelaction" id="confirmDeleteAccount" type="submit" data-i18n="deleteAccount">Delete account</button></form><div class="notice" id="deleteNotice" role="status" aria-live="polite"></div></section></dialog>
     <dialog class="details-dialog" id="detailsDialog" aria-labelledby="detailsTitle"><section class="card details-card"><div class="sectionhead"><h2 id="detailsTitle" data-i18n="transferDetails">Transfer details</h2><button class="rowaction" id="closeDetails" type="button" data-i18n="close">Close</button></div><div id="detailsBody"></div><div class="detail-actions"><button class="primary" id="downloadDetailReceipt" type="button" data-i18n="downloadReceipt">Download receipt</button></div></section></dialog>
@@ -93,6 +96,7 @@
     "overviewTab": "Overview",
     "statisticsTab": "Statistics",
     "depositsTab": "Deposits",
+    "adminTab": "Admin",
     "onDepositsLine": "On deposits: {amount}",
     "auditDepositOpened": "Deposit opened",
     "auditDepositClosed": "Deposit closed",
@@ -392,6 +396,7 @@
     "overviewTab": "Обзор",
     "statisticsTab": "Статистика",
     "depositsTab": "Депозиты",
+    "adminTab": "Админ",
     "onDepositsLine": "На депозитах: {amount}",
     "auditDepositOpened": "Депозит открыт",
     "auditDepositClosed": "Депозит закрыт",
@@ -691,6 +696,7 @@
     "overviewTab": "Шолу",
     "statisticsTab": "Статистика",
     "depositsTab": "Депозиттер",
+    "adminTab": "Әкімші",
     "onDepositsLine": "Депозиттерде: {amount}",
     "auditDepositOpened": "Депозит ашылды",
     "auditDepositClosed": "Депозит жабылды",
@@ -1033,11 +1039,13 @@
   let csrfToken = '', accounts = [], recipients = [], currentId = null, activeRequestId = null, lastTransfer = null, authMode = 'login', resetToken = '', limits = {}, currentUser = null;
   let historyEntries = [], historyLoaded = false, historyMarkup = null, auditEvents = null, selectedTransferDetails = null, detailRequest = 0, sessionGeneration = 0, refreshing = false;
   const notices = new Map(), noticeViews = new WeakMap();
-  const BANK_VIEWS = ['overview','statistics','deposits'];
+  const BANK_VIEWS = ['overview','statistics','deposits','admin'];
   let currentBankView = 'overview', pendingConfirmation = null;
   let recipientMethod = 'phone', recipientPreview = null, lookupTimer = null, lookupRequest = 0, showFullCard = false;
   function setBankView(value) {
-    currentBankView = BANK_VIEWS.includes(value) ? value : 'overview';
+    // Hiding the tab is only convenience: the server rejects /api/admin requests from other roles.
+    const allowed = BANK_VIEWS.includes(value) && (value !== 'admin' || currentUser?.role === 'admin');
+    currentBankView = allowed ? value : 'overview';
     for (const name of BANK_VIEWS) {
       const selected = name === currentBankView;
       $(name + 'Panel').classList.toggle('hidden', !selected);
@@ -1076,7 +1084,7 @@
     pendingConfirmation = null; if ($('confirmDialog').open) $('confirmDialog').close();
     if ($('detailsDialog').open) $('detailsDialog').close(); if ($('profileDialog').open) $('profileDialog').close(); if ($('deleteAccountDialog').open) $('deleteAccountDialog').close();
     document.dispatchEvent(new Event('banksessionchange'));
-    $('bankNavigation').classList.add('hidden'); setBankView('overview');
+    $('adminTab').classList.add('hidden'); $('bankNavigation').classList.add('hidden'); setBankView('overview');
   }
   async function api(url, options = {}) {
     const generation = sessionGeneration, method = (options.method || 'GET').toUpperCase(), headers = {'Content-Type':'application/json', ...(options.headers || {})};
@@ -1111,7 +1119,7 @@
     resetToken = token; authMode = 'password-reset'; $('authView').classList.remove('hidden'); $('bankView').classList.add('hidden'); $('userBar').classList.add('hidden'); $('authSwitch').classList.add('hidden'); $('authForm').classList.add('hidden'); $('passwordResetRequestForm').classList.add('hidden'); $('passwordResetForm').classList.remove('hidden'); $('demoLogin').classList.add('hidden'); renderAuthText(); document.querySelectorAll('#passwordResetForm input').forEach(localizeValidity); hideNotice($('authNotice'));
   }
   function makeRequestId() { const bytes = new Uint8Array(16); crypto.getRandomValues(bytes); return 'TR-' + Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('').toUpperCase(); }
-  function syncUserIdentity() { if (!currentUser) return; $('userEmail').textContent = currentUser.email; $('avatar').textContent = (currentUser.name || '?')[0].toUpperCase(); $('customerName').textContent = currentUser.name; $('auditToggle').classList.toggle('hidden', currentUser.role !== 'admin'); }
+  function syncUserIdentity() { if (!currentUser) return; $('userEmail').textContent = currentUser.email; $('avatar').textContent = (currentUser.name || '?')[0].toUpperCase(); $('customerName').textContent = currentUser.name; $('auditToggle').classList.toggle('hidden', currentUser.role !== 'admin'); $('adminTab').classList.toggle('hidden', currentUser.role !== 'admin'); }
   async function openBank(user) {
     sessionGeneration++; currentUser = user; $('authView').classList.add('hidden'); $('bankView').classList.remove('hidden'); $('userBar').classList.remove('hidden'); syncUserIdentity();
     $('auditToggle').classList.toggle('hidden', user.role !== 'admin'); $('auditPanel').classList.add('hidden'); $('auditToggle').textContent = t('auditLog');
@@ -1405,12 +1413,13 @@
   $('deleteAccountForm').onsubmit = async event => { event.preventDefault(); const button = $('confirmDeleteAccount'); button.disabled = true; try { await api('/api/account/delete', {method:'POST', body:JSON.stringify({password:$('deletePassword').value, confirmation:$('deleteConfirmation').value})}); resetBankState(); $('deletePassword').value = ''; $('deleteConfirmation').value = ''; showAuth('login'); notice($('authNotice'), msg('accountDeleted'), 'success'); } catch (error) { reportError($('deleteNotice'), error); } finally { button.disabled = false; } };
   $('loginTab').onclick = () => showAuth('login'); $('registerTab').onclick = () => showAuth('register'); $('forgotButton').onclick = showPasswordChange; $('backToLogin').onclick = () => showAuth('login'); $('backToLoginFromReset').onclick = () => showAuth('login');
   const bankTabs = BANK_VIEWS.map(view => $(view + 'Tab'));
-  bankTabs.forEach((tab, index) => {
+  bankTabs.forEach(tab => {
     tab.onclick = () => setBankView(tab.dataset.bankView);
     tab.addEventListener('keydown', event => {
-      const target = {ArrowRight:(index + 1) % bankTabs.length, ArrowLeft:(index + bankTabs.length - 1) % bankTabs.length, Home:0, End:bankTabs.length - 1}[event.key];
+      const tabs = bankTabs.filter(item => !item.classList.contains('hidden')), index = tabs.indexOf(tab);
+      const target = {ArrowRight:(index + 1) % tabs.length, ArrowLeft:(index + tabs.length - 1) % tabs.length, Home:0, End:tabs.length - 1}[event.key];
       if (target === undefined) return;
-      event.preventDefault(); bankTabs[target].focus(); setBankView(bankTabs[target].dataset.bankView);
+      event.preventDefault(); tabs[target].focus(); setBankView(tabs[target].dataset.bankView);
     });
   });
   $('authForm').onsubmit = async event => {
@@ -1475,4 +1484,5 @@
 </script>
 <script src="/analytics.js"></script>
 <script src="/deposits.js"></script>
+<script src="/admin.js"></script>
 </body></html>

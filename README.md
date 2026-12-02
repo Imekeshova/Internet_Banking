@@ -18,6 +18,7 @@ A local educational banking demo with customer registration and sign-in, account
 Internet_Banking/
 ├── docs/
 │   ├── aim_objectives.md     # Project aim and objectives
+│   ├── terminal_tco.md       # 5-year cost of one branch terminal
 │   ├── competitors_swot.md   # Competitor analysis and SWOT
 │   ├── requirements.md       # Requirements traceability table linked to tests
 │   ├── er_diagram.dbml/.png  # Database ER diagram
@@ -307,7 +308,7 @@ Suggested rollout path if this demo were evolved into a real service:
 | --- | --- | --- | --- |
 | **1. Pilot (current)** | Prove core transfer logic | Local demo, automated tests, ledger reconciliation | All tests pass; balances match ledger |
 | **2. Hardening** | Production-grade security and data | Move to a managed database, HTTPS, rate limiting, monitoring, independent security review | No critical findings; audit trail complete |
-| **3. Branch rollout** | Add physical channel | Terminals with PCI-PTS PIN pad, USB whitelisting, receipt printer with digital-receipt fallback | Terminal TCO within approved budget (see TCO analysis by Kaldybay K.) |
+| **3. Branch rollout** | Add physical channel | Terminals with PCI-PTS PIN pad, USB whitelisting, receipt printer with digital-receipt fallback | Terminal TCO within approved budget (about 4.4 million KZT per terminal over 5 years, see [Terminal TCO analysis](docs/terminal_tco.md)) |
 | **4. Scale & extend** | New services | Open-banking APIs, fraud analytics, support tooling | Measured reduction in failed/duplicate transfers and support tickets |
 
 **Key risks and mitigations**
@@ -338,7 +339,7 @@ AI tools were used as an assistant for drafting code and documentation. All gene
 10. Switch EN → RU → KK and refresh to show that the language is remembered.
 11. Open **Statistics** and compare the week/month totals and the largest/smallest/frequent-recipient cards with the completed outgoing transfers in Recent Activity.
 12. Run `python -m unittest discover -v` and the `node --test` command from [Run Tests](#run-tests) and show the results.
-13. Present the terminal plan (PCI-PTS PIN pad, USB control) and the TCO analysis.
+13. Present the terminal plan (PCI-PTS PIN pad, USB control) and the [TCO analysis](docs/terminal_tco.md).
 
 ## Demo Scope
 

@@ -73,17 +73,19 @@ You can also double-click `start.bat`. The app creates or upgrades `banking.sqli
 
 ## Demo Sign-Ins
 
-All three original sample accounts use the same demo password: **`DemoPass!23`**.
+A new database is filled from [`seed/`](seed/README.md) with **14 demo customers and 16 accounts**. Every demo customer uses the same password: **`DemoPass!23`**. The accounts most often used in the demo:
 
-| Customer | Email | Starting Balance |
-| --- | --- | --- |
-| **Aruzhan S.** | `aruzhan@example.test` | ₸100,000.00 |
-| **Dias T.** | `dias@example.test` | ₸25,000.00 |
-| **Amina K.** | `amina@example.test` | ₸75,000.00 |
+| Customer | Email | Role | Opening Balance |
+| --- | --- | --- | --- |
+| **Aruzhan S.** | `aruzhan@example.test` | Administrator | ₸100,000.00 |
+| **Dias T.** | `dias@example.test` | Customer | ₸25,000.00 |
+| **Amina K.** | `amina@example.test` | Customer | ₸75,000.00 |
 
-You can also create a new local account from the sign-in screen. New accounts start with a zero balance. Use the sample accounts to send a demo transfer to a newly registered account.
+The full list with phone and card numbers is in [`seed/README.md`](seed/README.md). All people, phones and cards are fictional, and every card number fails the Luhn check.
 
-On a fresh database, the completed example transfer moves ₸10,000 from Aruzhan to Dias, so their visible balances become ₸90,000 and ₸35,000. The failed ₸150,000 example does not change either balance.
+The seed also adds about seven weeks of history counted back from the first start: **41 transfers** (40 completed and one failed for insufficient funds, two of them flagged as suspicious) and **4 scheduled transfers** (3 waiting and 1 cancelled). Because of this, the opening balances above change right away, and the Statistics tab already has data for the current week and month. Restarting the server never adds the demo data again.
+
+You can also create a new local account from the sign-in screen. New accounts start with a zero balance and get their own card number. Use a demo account to send a transfer to a newly registered account.
 
 ## Sign-In and Session Behavior
 
@@ -106,14 +108,38 @@ Defaults can be changed with environment variables before launching the server:
 * The daily total includes `Pending` and `Completed` outgoing transfers across the customer’s accounts; `Failed` transfers do not count. The app shows the limit, amount used today, and remaining amount. Amount and limit checks are enforced by the server, not only by browser controls.
 * Each transfer stores a unique reference and an optional description of up to 200 characters. A submitted transfer is first saved as `Pending`. A background worker then checks funds and atomically updates both balances, setting the status to `Completed`; if funds are insufficient, it sets `Failed` without moving money.
 * A retry with the same reference and identical details returns the existing transfer. Reusing the reference with changed details is rejected (`409 Conflict`). `Pending` records are resumed after a server restart.
-* Transfer references in **Recent Activity** are clickable. Selecting one opens transfer details in a pop-up dialog with the description, amount, recipient, reference, latest status, last checked time, and any failure reason or scheduled time. A fresh database is seeded with one completed ₸10,000 example and one failed ₸150,000 insufficient-funds example so both detail states can be demonstrated. Existing databases are not given extra sample transfers.
+* Transfer references in **Recent Activity** are clickable. Selecting one opens transfer details in a pop-up dialog with the description, amount, recipient, reference, latest status, last checked time, and any failure reason or scheduled time. The seeded history contains both completed transfers and a failed insufficient-funds transfer (Dias T., ₸16,000), so both detail states can be demonstrated. Existing databases are not given extra sample transfers.
 * Choose **Schedule for later** to set a future date and time in `UTC+5` and add a reminder note such as *“Send money to Aigul for utility bills.”* Scheduled transfers appear in **Recent Activity** and can be cancelled while their status is `Scheduled`. At the scheduled time, the server checks the current balance, amount limits, and that day’s remaining limit. It executes the transfer only if all checks pass; otherwise, it marks the schedule `Failed` and records the reason. Scheduled entries resume after a server restart.
-* The **Audit Log** button appears only when signed in as `aruzhan@example.test`. Clicking it opens the log; clicking it again hides the log. The server also rejects audit-log requests from every other account. The log lists readable records for sign-in, sign-out, transfer submission, retries, transfer completion or failure, scheduled-transfer creation or cancellation, transfer detail views, rejected transfer-limit attempts, and transfers flagged as suspicious.
+* The **Audit Log** button appears only for the administrator (`aruzhan@example.test`). Clicking it opens the log; clicking it again hides the log. The server also rejects audit-log requests from every other account. The log lists readable records for sign-in, sign-out, transfer submission, retries, transfer completion or failure, scheduled-transfer creation or cancellation, transfer detail views, rejected transfer-limit attempts, and transfers flagged as suspicious.
 * **Suspicious-transfer detector.** Before an ordinary transfer is saved, the server scores it from 0 to 100 using simple rules: more than 3× the customer's average non-failed transfer (+40), a large amount to a recipient the customer has never paid (+35; default threshold 100,000 KZT, set with `BANK_RISK_NEW_RECIPIENT_KZT`), and more than 5 transfers within 10 minutes (+25). The score and reasons are stored as `risk_score` / `risk_reason`, and a flagged transfer adds a *Transfer flagged as suspicious* audit event, shown in EN/RU/KK. The detector only flags: it never blocks or delays a transfer.
+
+## Send by Phone, Card or Saved Recipient
+
+The **Send by** switch on the transfer form chooses how the recipient is given: a saved recipient from the list, a phone number, or a card number. Only the selected method is sent to the server. For a phone or card, the app looks up the recipient after typing stops and shows their name before confirmation. An unknown or malformed card, or sending to your own card from the same account, is rejected without creating a transfer. Transfers by card can also be scheduled.
+
+## Term Deposits
+
+The **Deposits** tab opens a term deposit from one of the customer's accounts:
+
+| Term | Annual rate |
+| --- | --- |
+| 3 months | 13% |
+| 6 months | 14% |
+| 12 months | 15% |
+
+Opening moves the amount from the account once per reference (a retry does not debit twice) and shows the maturity date. Interest is simple, grows with time and is rounded down to whole tiyn. Closing after maturity returns the principal plus full interest; closing early returns only the principal and asks for a second click because interest is lost. If the maturity day does not exist in a shorter month, the last day of that month is used. Customers cannot see or close each other's deposits.
+
+## Administrator Panel
+
+The **Admin** tab is visible only to the administrator (`aruzhan@example.test`); the server rejects admin requests from everyone else, also when the role is removed during an open session. The panel shows:
+
+* a summary: number of users, transfers, waiting scheduled transfers, suspicious transfers, and today's completed transfers and amount;
+* the user list with contacts and masked card numbers (no password hashes or balances);
+* all transfers and scheduled instructions, newest first, with filters by status, a *suspicious only* filter with the risk reasons, search by name, reference or description (Cyrillic in any case), and paging.
 
 ## Languages and Transfer Statistics
 
-After sign-in, the top navigation separates **Overview** (balance, transfer form and history) from **Statistics** (weekly/monthly totals and monthly highlights). Switching tabs preserves entered form values and filters. Both tabs are translated into EN/RU/KK and support arrow keys, Home and End. Statistics load when opened, refresh while visible and retain the last valid result between tabs; signing out clears the data and resets navigation to Overview. Transfer details and personal information remain accessible from Statistics.
+After sign-in, the top navigation separates **Overview** (balance, transfer form and history) from **Statistics** (weekly/monthly totals and monthly highlights), **Deposits**, and **Admin** for the administrator. Switching tabs preserves entered form values and filters. Both tabs are translated into EN/RU/KK and support arrow keys, Home and End. Statistics load when opened, refresh while visible and retain the last valid result between tabs; signing out clears the data and resets navigation to Overview. Transfer details and personal information remain accessible from Statistics.
 
 The EN / RU / KK buttons switch languages in one click before and after sign-in. English (`en`), Russian (`ru`), and Kazakh (`kk`) cover the main forms, transfer statuses, errors, history, details and receipts. The choice is saved in the current browser. Names and notes entered by users are kept as written. Currency remains KZT; displayed operation times and scheduling use UTC+5. Kazakh month names have an explicit fallback for browsers with incomplete locale data.
 
@@ -126,7 +152,7 @@ The dashboard shows two separate totals across all accounts owned by the signed-
 
 Monthly highlights show the **largest individual transfer**, **smallest individual transfer** (amount, recipient and time), and **most frequent recipients by number of transfers**. If recipients share the highest count, all are shown. Transfers to different accounts of the same recipient are grouped together. Equal largest/smallest amounts choose the earliest completed transfer, then reference, for a stable result.
 
-Only outgoing `Completed` ledger entries count. Incoming, `Pending`, `Failed`, `Scheduled` and `Cancelled` entries do not. A scheduled transfer enters the statistics once, after successful execution. Empty totals are zero; missing highlights show a translated empty state. The initial successful demo transfer is included when it falls in the period.
+Only outgoing `Completed` ledger entries count. Incoming, `Pending`, `Failed`, `Scheduled` and `Cancelled` entries do not. A scheduled transfer enters the statistics once, after successful execution. Empty totals are zero; missing highlights show a translated empty state. Seeded demo transfers are included when they fall in the period.
 
 Statistics come from authenticated `GET /api/analytics`, over the complete ledger, independently of the history panel and its filters. The response contains `currency`, `timeZone`, `asOf`, `week` and `month`. Both periods contain inclusive `start`, exclusive `end`, `totalAmount` (KZT) and `count`. `month` also contains `largest`, `smallest` and `frequentRecipients`. No completion after `asOf` is counted.
 
@@ -302,13 +328,20 @@ AI tools were used as an assistant for drafting code and documentation. All gene
 2. Send a transfer and show `Pending` → `Completed`; open the transfer details dialog.
 3. Retry with the same reference to show no double debit; change the details to show `409 Conflict`.
 4. Send an amount above the balance to show `Failed` without balance change.
-5. Schedule a transfer for later and cancel it.
-6. Open the **Audit Log** (Aruzhan only) and show that other accounts are rejected.
-7. Switch EN → RU → KK and refresh to show that the language is remembered.
-8. Compare the week/month totals and monthly largest/smallest/frequent-recipient cards with successful outgoing transfers. Remember the seeded 10,000 KZT transfer.
-9. Run `python -m unittest discover -v` and show the results.
-10. Present the terminal plan (PCI-PTS PIN pad, USB control) and the TCO analysis.
+5. Use **Send by → Card** (for example Dias T., `4400 4300 8821 8821`) and show that the recipient's name appears before confirmation; try an unknown card to show it is rejected.
+6. Schedule a transfer for later and cancel it.
+7. Open a 3-month deposit on the **Deposits** tab, then close it early and show that only the principal is returned.
+8. Open the **Admin** tab: summary, user list, the *suspicious only* filter (two seeded transfers are flagged) and search.
+9. Open the **Audit Log** and show that the server rejects it for a customer (for example `dias@example.test`).
+10. Switch EN → RU → KK and refresh to show that the language is remembered.
+11. Open **Statistics** and compare the week/month totals and the largest/smallest/frequent-recipient cards with the completed outgoing transfers in Recent Activity.
+12. Run `python -m unittest discover -v` and the `node --test` command from [Run Tests](#run-tests) and show the results.
+13. Present the terminal plan (PCI-PTS PIN pad, USB control) and the TCO analysis.
 
 ## Demo Scope
 
-The service binds to `127.0.0.1` by default and is intended for local coursework demonstrations. It does not connect to a real bank, send email verification or password recovery messages, or implement bank-grade deployment, account recovery, or monitoring. Do not expose this demo to the public internet.
+This is a coursework demo. It does not connect to a real bank, moves no real money and has no bank-grade monitoring. Use only the fictional demo data; do not enter real personal or card details.
+
+* **Local run.** By default the server binds to `127.0.0.1`, so it is reachable only from your own computer.
+* **Online demo.** [`render.yaml`](render.yaml) deploys the same code as a free Render web service at `https://internet-banking-bis.onrender.com`. There the server listens on `0.0.0.0` behind Render's proxy (`BANK_TRUSTED_PROXY_HOPS=1`), the session cookie gets the `Secure` flag because `BANK_PUBLIC_URL` starts with `https://`, and `BANK_RESET_RATE_KEY` is generated by Render. The free plan's disk is temporary: after a restart the database is created again from `seed/`.
+* **Password reset email.** *Forgot password?* sends a reset link only when the `BANK_SMTP_*` settings from [`.env.example`](.env.example) are set. Without them the server answers that password reset email is not configured, and nothing is sent. There is no email verification at registration.

@@ -119,7 +119,7 @@ Object.assign(I18N.kk, {
   const identity = () => document.getElementById('userEmail').textContent;
   const products = () => data?.products?.length ? data.products : FALLBACK_PRODUCTS;
   const minimum = () => data?.minimum ?? 1000;
-  const percent = rate => new Intl.NumberFormat(LOCALES[language], {style: 'percent', minimumFractionDigits: 1, maximumFractionDigits: 2}).format(rate / 100);
+  const percent = rate => new Intl.NumberFormat(NUMBER_LOCALES[language], {style: 'percent', minimumFractionDigits: 1, maximumFractionDigits: 2}).format(rate / 100);
   const newReference = () => { const bytes = new Uint8Array(16); crypto.getRandomValues(bytes); return 'DP-' + Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('').toUpperCase(); };
   const errorText = error => {
     const text = String(error?.message ?? error ?? '');

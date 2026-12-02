@@ -1013,13 +1013,17 @@
   // i18n-catalog:end
   // API fields, canonical statuses and user-entered content are never translated.
   const LOCALES = {en:'en-GB', ru:'ru-KZ', kk:'kk-KZ'};
+  // Some browsers have no Kazakh number data and fall back to English digits (KZT 1,234.00).
+  // Kazakhstan writes numbers like ru-KZ (1 234,00 ₸), so use that when kk-KZ is missing.
+  const kazakhNumbersWork = new Intl.NumberFormat('kk-KZ').format(1234.5) !== new Intl.NumberFormat('en').format(1234.5);
+  const NUMBER_LOCALES = {...LOCALES, kk: kazakhNumbersWork ? 'kk-KZ' : 'ru-KZ'};
   const LANGUAGE_STORAGE_KEY = 'northstar.language';
   let language = 'en';
   try { const saved = localStorage.getItem(LANGUAGE_STORAGE_KEY); if (Object.hasOwn(I18N, saved)) language = saved; } catch {}
   function t(key, params = {}) { return String(I18N[language][key] ?? I18N.en[key] ?? key).replace(/\{(\w+)\}/g, (match, name) => Object.hasOwn(params, name) ? String(params[name]) : match); }
   const $ = id => document.getElementById(id);
   const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  function money(value) { return new Intl.NumberFormat(LOCALES[language], {style:'currency', currency:'KZT', minimumFractionDigits:2, maximumFractionDigits:2}).format(value); }
+  function money(value) { return new Intl.NumberFormat(NUMBER_LOCALES[language], {style:'currency', currency:'KZT', minimumFractionDigits:2, maximumFractionDigits:2}).format(value); }
   // Use the project's fixed UTC+5 banking day, independently of browser settings.
   const BANK_TIMEZONE = 'Etc/GMT-5';
   // Some browsers recognize kk-KZ but still return placeholder months like M11.
@@ -1249,7 +1253,7 @@
     if ((match = text.match(/^(.+) account registered\.$/))) return t('auditUserRegistered', {name:match[1]});
     if ((match = text.match(/^Sign-in was blocked for (\d+) minutes after (\d+) failed attempts\.$/))) return t('auditLoginBlockedDetails', {minutes:match[1], count:match[2]});
     if ((match = text.match(/^(.+) user signed in\.$/))) return t('auditUserIn', {name:match[1]});
-    if ((match = text.match(/^Opened a (\d+)-month deposit of ([\d,.]+) KZT at ([\d.]+)% per year\.$/))) return t('auditDepositOpenedDetails', {months:match[1], amount:amount(match[2]), rate:new Intl.NumberFormat(LOCALES[language], {style:'percent', minimumFractionDigits:1, maximumFractionDigits:2}).format(Number(match[3]) / 100)});
+    if ((match = text.match(/^Opened a (\d+)-month deposit of ([\d,.]+) KZT at ([\d.]+)% per year\.$/))) return t('auditDepositOpenedDetails', {months:match[1], amount:amount(match[2]), rate:new Intl.NumberFormat(NUMBER_LOCALES[language], {style:'percent', minimumFractionDigits:1, maximumFractionDigits:2}).format(Number(match[3]) / 100)});
     if ((match = text.match(/^Closed deposit early; ([\d,.]+) KZT was returned without interest\.$/))) return t('auditDepositClosedEarly', {amount:amount(match[1])});
     if ((match = text.match(/^Closed deposit after maturity; ([\d,.]+) KZT including ([\d,.]+) KZT interest was returned\.$/))) return t('auditDepositClosedMatured', {amount:amount(match[1]), interest:amount(match[2])});
     if ((match = text.match(/^Risk score (\d+)\/100: (.+)\.$/))) return t('auditRiskDetails', {score:match[1], reasons:match[2].split('; ').map(riskReason).join('; ')});
@@ -1258,7 +1262,7 @@
   // Reasons written by the suspicious-transfer detector (server.py assess_risk); unknown text stays as written.
   function riskReason(text) {
     let match; const amount = raw => money(Number(raw.replaceAll(',', '')));
-    if ((match = text.match(/^Amount is ([\d.]+)x the customer's average of ([\d,.]+) KZT$/))) return t('riskAverage', {ratio:new Intl.NumberFormat(LOCALES[language]).format(Number(match[1])), amount:amount(match[2])});
+    if ((match = text.match(/^Amount is ([\d.]+)x the customer's average of ([\d,.]+) KZT$/))) return t('riskAverage', {ratio:new Intl.NumberFormat(NUMBER_LOCALES[language]).format(Number(match[1])), amount:amount(match[2])});
     if ((match = text.match(/^Large amount \(([\d,.]+) KZT\) to a new recipient$/))) return t('riskNewRecipient', {amount:amount(match[1])});
     if ((match = text.match(/^More than (\d+) transfers in (\d+) minutes$/))) return t('riskBurst', {count:match[1], minutes:match[2]});
     return text;
@@ -1361,7 +1365,7 @@
   // Suspicious-transfer warning: the server runs the same detector on the reviewed
   // details without saving anything. It only warns; the customer can still send.
   function riskReasonText(factor) {
-    const number = value => new Intl.NumberFormat(LOCALES[language], {maximumFractionDigits:1}).format(value);
+    const number = value => new Intl.NumberFormat(NUMBER_LOCALES[language], {maximumFractionDigits:1}).format(value);
     if (factor.code === 'average') return t('riskWarnAverage', {ratio:number(factor.ratio), average:money(factor.average)});
     if (factor.code === 'newRecipient') return t('riskWarnNewRecipient', {amount:money(factor.amount)});
     if (factor.code === 'burst') return t('riskBurst', {count:factor.count, minutes:factor.minutes});
@@ -1416,7 +1420,7 @@
     if (kind === 'datetime-local') return date(value + '+05:00');
     if (kind === 'date') return date(value + 'T00:00:00+05:00');
     const number = Number(value);
-    return Number.isFinite(number) ? new Intl.NumberFormat(LOCALES[language], {maximumFractionDigits:20}).format(number) : value;
+    return Number.isFinite(number) ? new Intl.NumberFormat(NUMBER_LOCALES[language], {maximumFractionDigits:20}).format(number) : value;
   }
   function localizeValidity(input) {
     input.setCustomValidity('');

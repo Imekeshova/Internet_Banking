@@ -1,16 +1,94 @@
 # Internet Banking Demo
 
-A local educational banking demo with customer registration and sign-in, account ownership checks, internal and scheduled transfers, transfer detail views, readable audit events, automated system-check tests, and printable digital receipts. The database and sample accounts remain local to this folder. No real money is moved.
+| | |
+| --- | --- |
+| Lecture time | Thursday 16:00–19:00 |
+| Group number and name | 3, Internet Banking Demo |
+| Team number | 3 |
+| Project name | Internet Banking Demo |
+| Live demo | https://internet-banking-bis.onrender.com |
 
-## Team Members & Responsibilities
+## Team and Contribution
 
-| Student | Student ID | Role | Key Contribution |
-| :--- | :--- | :--- | :--- |
-| **Imekeshova Malika** | `24B031819` | Systems Analysis & Requirements | Transfer limits and scheduling requirements, `request_id`/status mapping, RU/KK/EN localization, weekly/monthly transfer statistics and acceptance criteria |
-| **Akhmettayev Alimansur** | `24B030251` | Data & Database | SQLite schema, integer tiyn precision (`1 KZT = 100 tiyn`), `CHECK`/`UNIQUE` constraints & data governance |
-| **Sultanbekuly Yelnur** | `24B032037` | Application & Development | Server implementation (`server.py`), scheduled transfers, audit log, UI (`index.html`), and `PRAGMA foreign_keys=ON` |
-| **Yernazarov Madiyar** | `24B031756` | Architecture & Security | ERD normalization, network firewall & USB control plan, session/CSRF & access isolation |
-| **Kaldybay Khanshaiym** | `24B032136` | Testing, Analytics & Integration | Suspicious-transfer detector (`risk_score`/`risk_reason`, `tests/test_fraud.py`), transfer confirmation dialog (CONF-01), automated test suite (`tests/test_bank.py`), data freshness audit (E5), ledger reconciliation & terminal TCO analysis |
+| Student ID | GitHub | Contribution | Main files |
+| --- | --- | --- | --- |
+| 24B031819 | [Imekeshova](https://github.com/Imekeshova) | **Systems analysis & requirements.** Requirements and acceptance criteria; RU / KK / EN interface; weekly and monthly statistics; localized dates and calendar; transfers by card and phone with the send-by switch; term deposits; Render deployment; aim, objectives, competitors and SWOT | `src/index.html` (client tabs, translations), `src/analytics.js`, `src/date-picker.js`, `src/deposits.js`, `src/server.py` (cards, deposits), `render.yaml`, `docs/aim_objectives.md`, `docs/competitors_swot.md`, `docs/requirements.md` |
+| 24B030251 | [kozhazamshahaha](https://github.com/kozhazamshahaha) | **Data & database.** Demo data in `seed/` (14 customers with phones and cards, transfer history); ledger entries and balance reconciliation; sign-in attempt limit; ER diagram | `seed/seed.py`, `src/server.py` (schema, ledger, sign-in limit), `tests/test_seed.py`, `tests/test_login_limit.py`, `docs/er_diagram.dbml` |
+| 24B032037 | [SultanbekulyYelnur](https://github.com/SultanbekulyYelnur) | **Application & development.** Move to `src/`; admin panel (users, all transfers with search and filters, summary); receipts and personal data; frontend tests for the new tabs | `src/admin.js`, `src/admin.css`, `src/server.py` (admin API), `tests/test_admin.py`, `tests/test_features_ui.cjs`, `tests/helpers/app_harness.cjs` |
+| 24B031756 | [Madik890](https://github.com/Madik890) | **Architecture & security.** Password reset by email; access checks on every endpoint; `Secure` session cookie on HTTPS; `.env.example`; use-case and architecture diagrams | `src/server.py` (password reset, access control), `.env.example`, `tests/test_security.py`, `docs/use_case_diagram.puml`, `docs/architecture.puml` |
+| 24B032136 | [Khanshaiymm](https://github.com/Khanshaiymm) | **Testing, analytics & integration.** Core automated test suite; suspicious-transfer detector; transfer confirmation dialog with risk warning; README and final checks | `tests/test_bank.py`, `tests/test_fraud.py`, `src/server.py` (risk scoring), `src/index.html` (confirmation dialog), `README.md` |
+
+## What the System Does
+
+A web demo of a Kazakh internet bank. No real money is moved and all data is fictional.
+
+- **Customers** sign in, see their accounts and masked card, send money by phone number, card number or from a saved list, schedule transfers for later, open and close term deposits, search their history, view weekly and monthly statistics and print receipts.
+- **The administrator** sees all users, all transfers with search and status filters, a daily summary with suspicious transfers, and the audit log.
+- **The server** checks limits, prevents double charges with a unique transfer reference, flags suspicious transfers and keeps a ledger that every balance can be reconciled with.
+
+Main process: `enter recipient → see recipient name → check and confirm → Pending → Completed or Failed`.
+
+## How to Run
+
+You need **Python 3.10 or newer** (no packages to install) and, for the JavaScript tests only, **Node.js 18 or newer**. On macOS and Linux use `python3` instead of `python`.
+
+```powershell
+git clone https://github.com/Imekeshova/Internet_Banking.git
+cd Internet_Banking
+python src/server.py
+```
+
+Open http://127.0.0.1:8000 and sign in with a demo account:
+
+| Role | Email | Password |
+| --- | --- | --- |
+| Administrator | `aruzhan@example.test` | `DemoPass!23` |
+| Customer | `dias@example.test` (phone `+7 701 200 88 21`, card `4400 4300 8821 8821`) | `DemoPass!23` |
+
+- On Windows you can also double-click `start.bat`.
+- The first start creates `banking.sqlite3` and fills it from [`seed/`](seed/README.md). To start again with fresh demo data, stop the server and delete `banking.sqlite3`.
+- Settings are environment variables; every one is listed with a safe example value in [`.env.example`](.env.example). No `.env` file is needed for a local run.
+- Tests: `python -m unittest discover -s tests -t .` and `node --test tests/test_ui.cjs tests/test_analytics_ui.cjs tests/test_date_picker.cjs tests/test_features_ui.cjs`.
+
+## Demo Components
+
+| Component | Status | What is done | Where in the code |
+| --- | --- | --- | --- |
+| **5+ functions** | Works | Sign-in and registration, transfers by phone / card / saved recipient, scheduled transfers, term deposits, statistics, receipts, password reset, suspicious-transfer detector, transfer confirmation | [`src/server.py`](src/server.py), [`src/index.html`](src/index.html), [`src/deposits.js`](src/deposits.js), [`src/analytics.js`](src/analytics.js) |
+| **Multi-language** | Works | EN / RU / KK buttons before and after sign-in; forms, statuses, errors, dates, receipts, admin and deposit tabs are translated; the choice is remembered | [`src/index.html`](src/index.html) (`I18N`), [`tests/test_ui.cjs`](tests/test_ui.cjs) |
+| **Search** | Works | Customer: history search and date filters. Admin: search all transfers by name, reference or description (Cyrillic in any case) with status and *suspicious only* filters | [`src/index.html`](src/index.html) (`historySearch`), [`src/admin.js`](src/admin.js), `/api/admin/transfers` in [`src/server.py`](src/server.py) |
+| **Admin panel** | Works | **Admin** tab only for the `admin` role: summary, user list without secrets, all transfers; an **Audit Log** button for the administrator. The server returns `403` to everyone else | [`src/admin.js`](src/admin.js), `/api/admin/*` in [`src/server.py`](src/server.py), [`tests/test_admin.py`](tests/test_admin.py) |
+
+### Screenshots
+
+| Component | Screenshot |
+| --- | --- |
+| Functions | [Transfer by card: recipient name in the confirmation](docs/screenshots/01_transfer_by_card_confirm.png) · [Balance and history after the transfer](docs/screenshots/02_home_after_transfer.png) · [Completed, Scheduled and Cancelled statuses](docs/screenshots/03_history_statuses.png) · [Term deposits](docs/screenshots/04_deposits.png) · [Statistics](docs/screenshots/05_statistics.png) |
+| Multi-language | [EN](docs/screenshots/06_language_en.png) · [RU](docs/screenshots/07_language_ru.png) · [KK](docs/screenshots/08_language_kk.png) (signed in as a customer: there is no Admin tab) |
+| Search | [Customer history search](docs/screenshots/09_search_history.png) · [Admin search over all transfers](docs/screenshots/10_search_admin.png) |
+| Admin panel | [Summary](docs/screenshots/11_admin_summary.png) · [Suspicious transfers with risk reasons](docs/screenshots/12_admin_suspicious_only.png) · [Audit log](docs/screenshots/13_admin_audit_log.png) |
+
+![Admin panel summary](docs/screenshots/11_admin_summary.png)
+
+## Documents
+
+| Document | File |
+| --- | --- |
+| Aim and objectives | [`docs/aim_objectives.md`](docs/aim_objectives.md) |
+| Competitors and SWOT | [`docs/competitors_swot.md`](docs/competitors_swot.md) |
+| Requirements linked to tests | [`docs/requirements.md`](docs/requirements.md) |
+| Use-case diagram | [`docs/use_case_diagram.png`](docs/use_case_diagram.png) ([source](docs/use_case_diagram.puml)) |
+| ER diagram | [`docs/er_diagram.png`](docs/er_diagram.png) ([source](docs/er_diagram.dbml)) |
+| Architecture | [`docs/architecture.png`](docs/architecture.png) ([source](docs/architecture.puml)) |
+| Branch terminal cost (TCO) | [`docs/terminal_tco.md`](docs/terminal_tco.md) |
+| Screenshots | [`docs/screenshots/`](docs/screenshots/) |
+| AI use | [`AI_USAGE.md`](AI_USAGE.md) |
+
+## Live Demo
+
+**https://internet-banking-bis.onrender.com** — sign in with `aruzhan@example.test` / `DemoPass!23` (administrator) or any demo customer below.
+
+Free Render plan: after about 15 minutes without visits the service sleeps, and the first visit takes about 50 seconds. The disk is temporary, so after a restart or a new deploy the database is created again from `seed/`. Password-reset email is not configured there.
 
 ## Project Structure
 
@@ -233,7 +311,7 @@ The project includes an automated test suite that runs against an isolated tempo
 From the repository root:
 
 ```powershell
-python -m unittest discover -v
+python -m unittest discover -s tests -t . -v
 ```
 
 With Node.js installed, run the dependency-free JavaScript checks for translation coverage, form behavior, async statistics, keyboard focus, the admin and deposit tabs and syntax:
@@ -282,7 +360,8 @@ Detector follow-up on 2 December 2026: scheduled transfers are now scored when t
 | --- | --- | --- |
 | **Threats (Credentials & Sessions)** | Salted `PBKDF2-HMAC-SHA256` password hashing, `HttpOnly; SameSite=Strict` cookies, and mandatory `X-CSRF-Token` validation. | `test_09`, `test_10`, `test_11` |
 | **Threats (Access Control / IDOR)** | Server-side ownership checks on accounts, transfers, and restricted access to the system **Audit Log**. | `test_12`, `test_24` |
-| **Threats (Physical Terminal)** | Branch terminal architecture specifies a `PCI-PTS` encrypted PIN pad and strict USB device whitelisting. | Hardware & Security Plan (Lab 5–6) |
+| **Threats (Password guessing)** | 5 failed sign-ins in 15 minutes per email or IP block sign-in for 15 minutes (`429`) and add an audit event. | `tests/test_login_limit.py` |
+| **Threats (Physical Terminal, proposed)** | A future branch terminal would use a `PCI-PTS` encrypted PIN pad and USB device whitelisting. | Hardware & security plan from our semester labs (Lab 5–6) |
 | **Privacy (Data Minimization)** | Recipient lists display only masked account numbers (`KZ•• 1042`) without exposing full account details or balances. | `GET /api/recipients`, `test_23` |
 | **Ethics (Financial Accuracy)** | All amounts are stored and processed in integer tiyns (`1 KZT = 100 tiyn`) with `CHECK(balance_cents >= 0)` to prevent rounding or overdraft errors. | `test_15`, `test_17`, `test_20` |
 | **Ethics (Transparency & Fault Resilience)** | Idempotent `request_id` prevents accidental double charges; stale `Pending` records (`> 5 min`) are flagged under Rule E5; digital receipts remain printable/exportable. | `test_06`, `test_16` |
@@ -323,7 +402,7 @@ Suggested rollout path if this demo were evolved into a real service:
 
 ## Responsible Use of AI
 
-AI tools were used as an assistant for drafting code and documentation. All generated code was reviewed, run and tested by the team, and the team is responsible for the final result. The demo itself contains no AI component and handles no real customer data.
+Which AI tools we used, for what, and what we checked or changed is described in [`AI_USAGE.md`](AI_USAGE.md). The demo itself contains no AI component and handles no real customer data.
 
 ## Final Defense Demo Script (suggested order)
 
@@ -338,8 +417,9 @@ AI tools were used as an assistant for drafting code and documentation. All gene
 9. Open the **Audit Log** and show that the server rejects it for a customer (for example `dias@example.test`).
 10. Switch EN → RU → KK and refresh to show that the language is remembered.
 11. Open **Statistics** and compare the week/month totals and the largest/smallest/frequent-recipient cards with the completed outgoing transfers in Recent Activity.
-12. Run `python -m unittest discover -v` and the `node --test` command from [Run Tests](#run-tests) and show the results.
+12. Run `python -m unittest discover -s tests -t .` and the `node --test` command from [Run Tests](#run-tests) and show the results.
 13. Present the terminal plan (PCI-PTS PIN pad, USB control) and the [TCO analysis](docs/terminal_tco.md).
+14. Open the live demo at https://internet-banking-bis.onrender.com and repeat a transfer by phone there.
 
 ## Demo Scope
 

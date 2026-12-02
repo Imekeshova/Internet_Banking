@@ -133,6 +133,76 @@ class FraudDetectorChecks(unittest.TestCase):
             self.assertEqual(db.execute("SELECT status FROM transfers WHERE request_id=?", (rid,)).fetchone()[0],
                              "Completed")
 
+    # ---------- scheduled transfers ----------
+    def run_scheduled(self, amount_kzt, recipient=2):
+        """Execute a due scheduled transfer from Aruzhan and return its risk data and audit flags."""
+        self.sequence += 1
+        rid = f"TR-{0xA0000 + self.sequence:032X}"
+        due = datetime.fromtimestamp(NOW.timestamp() - 60, timezone.utc).isoformat()
+        with server.connect() as db:
+            db.execute("""INSERT INTO scheduled_transfers(request_id,user_id,sender_account_id,recipient_account_id,
+                amount_cents,scheduled_for,reminder_note,status,created_at,updated_at) VALUES(?,1,1,?,?,?,'','Scheduled',?,?)""",
+                       (rid, recipient, amount_kzt * KZT, due, due, due))
+        server.process_scheduled_transfer(rid)
+        with server.connect() as db:
+            row = db.execute("SELECT status,risk_score,risk_reason FROM transfers WHERE request_id=?", (rid,)).fetchone()
+            flags = db.execute("""SELECT details FROM audit_logs WHERE entity_id=?
+                AND action='Transfer flagged as suspicious'""", (rid,)).fetchall()
+        return row["status"], row["risk_score"], row["risk_reason"], [f["details"] for f in flags]
+
+    def test_scheduled_transfer_is_checked_when_it_runs(self):
+        self.seed(1_000, recipient=2)
+        status, score, reason, flags = self.run_scheduled(60_000, recipient=3)
+        self.assertEqual(status, "Completed", "The detector only flags; the scheduled payment still runs")
+        self.assertEqual(score, 75)
+        self.assertIn("60.0x the customer's average", reason)
+        self.assertIn("to a new recipient", reason)
+        self.assertEqual(len(flags), 1)
+        self.assertIn("Risk score 75/100", flags[0])
+
+    def test_normal_scheduled_transfer_is_not_flagged(self):
+        self.seed(1_000, recipient=2)
+        self.assertEqual(self.run_scheduled(1_200, recipient=2)[1:], (0, "", []))
+
+    # ---------- preview for the confirmation dialog ----------
+    def check(self, **body):
+        return invoke("POST", "/api/risk-check", {"fromAccountId": 1, **body}, cookie=self.cookie, csrf=self.csrf)
+
+    def test_risk_check_matches_the_detector_and_saves_nothing(self):
+        self.seed(1_000, recipient=2)
+        with server.connect() as db:
+            before = [db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] for table in ("transfers", "audit_logs")]
+        code, _, data = self.check(toAccountId=3, amount="60000")
+        self.assertEqual(code, 200)
+        self.assertEqual(data["score"], 75)
+        self.assertEqual(data["factors"], [{"code": "average", "ratio": 60.0, "average": 1000.0},
+                                           {"code": "newRecipient", "amount": 60000.0}])
+        self.assertEqual(len(data["reasons"]), 2)
+        with server.connect() as db:
+            after = [db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] for table in ("transfers", "audit_logs")]
+        self.assertEqual(after, before, "A preview must not create transfers or audit records")
+        score, reason, _ = self.submit("60000", recipient=3)
+        self.assertEqual((score, reason), (data["score"], "; ".join(data["reasons"])),
+                         "The warning and the saved result must agree")
+
+    def test_risk_check_finds_the_recipient_by_card_and_phone(self):
+        self.seed(1_000, recipient=2)
+        with server.connect() as db:
+            card, phone = db.execute("""SELECT a.card_number,u.phone_number FROM accounts a JOIN users u ON u.id=a.owner_user_id
+                WHERE a.id=3""").fetchone()
+        for body in ({"recipientCard": card}, {"recipientPhone": phone}):
+            code, _, data = self.check(amount="60000", **body)
+            self.assertEqual((code, data["score"]), (200, 75), body)
+        self.assertEqual(self.check(recipientCard=card, amount="500")[2]["score"], 0)
+
+    def test_risk_check_rejects_unknown_or_own_recipients(self):
+        self.assertEqual(self.check(recipientCard="4400000000000000", amount="500")[0], 400)
+        self.assertEqual(self.check(toAccountId=1, amount="500")[0], 400)
+        self.assertEqual(self.check(toAccountId=2, amount="abc")[0], 400)
+        code, _, _ = invoke("POST", "/api/risk-check", {"fromAccountId": 2, "toAccountId": 3, "amount": "500"},
+                            cookie=self.cookie, csrf=self.csrf)
+        self.assertEqual(code, 400, "Another customer's account cannot be checked")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

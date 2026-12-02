@@ -608,7 +608,9 @@ function confirmationHarness() {
     loadAccounts = async () => {}; loadLimits = async () => {};
     accounts = [{id:1,label:'Everyday account',number:'KZ•• 1001',name:'Malika',balance:5000}]; currentId = 1;
     recipients = [{id:2,name:'<Amina>',number:'KZ•• 1042'},{id:3,name:'Dias',number:'KZ•• 2001'}]; renderRecipients(); setRecipientMethod('saved');`);
-  return {app, dialog, calls: () => app.run('calls')};
+  // The read-only risk check may run while the dialog is open; anything else counts as sending.
+  return {app, dialog, calls: () => app.run('calls').filter(call => call.url !== '/api/risk-check'),
+          riskChecks: () => app.run('calls').filter(call => call.url === '/api/risk-check')};
 }
 
 test('Submitting the transfer form opens a confirmation and sends nothing yet', () => {
@@ -616,7 +618,7 @@ test('Submitting the transfer form opens a confirmation and sends nothing yet', 
   app.get('recipient').value = '3'; app.get('amount').value = '1250.50'; app.get('description').value = 'Rent';
   app.run('openConfirmation(buildTransferRequest())');
   assert.equal(dialog.open, true);
-  assert.equal(calls().length, 0, 'No API request may be made before confirmation');
+  assert.equal(calls().length, 0, 'No transfer may be sent before confirmation');
   const body = app.get('confirmBody').innerHTML;
   for (const expected of ['Everyday account · KZ•• 1001', 'Dias · KZ•• 2001', app.run('money(1250.50)'), catalog.en.sendNow, 'Rent', app.run('activeRequestId')]) {
     assert.ok(body.includes(expected), `Confirmation is missing ${expected}`);
@@ -717,11 +719,59 @@ test('After a network error, sending again keeps the same reference so it cannot
   const {app, calls} = confirmationHarness();
   app.run("api = async (url, options = {}) => { calls.push({url, body: JSON.parse(options.body)}); throw new Error('Failed to fetch'); }");
   app.get('recipient').value = '3'; app.get('amount').value = '1000';
-  app.run('openConfirmation(buildTransferRequest())');
+  await app.run('openConfirmation(buildTransferRequest())');
+  assert.equal(app.get('confirmTransfer').disabled, false, 'A failed risk check must not block the transfer');
   await app.run('sendConfirmedTransfer()');
   assert.equal(app.get('notice').className, 'notice show error');
   app.run('openConfirmation(buildTransferRequest())');
   assert.equal(app.run('pendingConfirmation.body.requestId'), calls()[0].body.requestId);
+});
+
+test('An unusual transfer shows a translated warning in the confirmation, but can still be sent', async () => {
+  const {app, calls, riskChecks} = confirmationHarness();
+  app.run(`const sendingApi = api; api = async (url, options = {}) => url === '/api/risk-check'
+    ? (calls.push({url, body: JSON.parse(options.body)}), {score:75, factors:[{code:'average', ratio:11, average:10937.5}, {code:'newRecipient', amount:120000}, {code:'burst', count:5, minutes:10}, {code:'<script>'}]})
+    : sendingApi(url, options);`);
+  app.get('recipient').value = '3'; app.get('amount').value = '120000'; app.get('description').value = 'Laptop';
+  await app.run('openConfirmation(buildTransferRequest())');
+  assert.equal(JSON.stringify(riskChecks().map(call => call.body)), JSON.stringify([{fromAccountId:1, amount:'120000', toAccountId:3}]),
+    'The check gets only the account, recipient and amount, never the reference or description');
+  assert.equal(calls().length, 0, 'Checking the risk must not send the transfer');
+  for (const language of ['en', 'ru', 'kk']) {
+    app.run(`setLanguage('${language}')`);
+    const body = app.get('confirmBody').innerHTML;
+    assert.ok(body.includes('class="risk-warning" role="alert"'), `${language}: warning missing`);
+    assert.ok(body.includes(catalog[language].riskWarningTitle) && body.includes(catalog[language].riskWarningHint));
+    assert.ok(body.includes(app.run('money(10937.5)')) && body.includes(app.run('money(120000)')), `${language}: amounts missing`);
+    assert.ok(body.includes(app.run("new Intl.NumberFormat(LOCALES[language]).format(11)")), `${language}: ratio missing`);
+    assert.equal((body.match(/<li>/g) || []).length, 3, `${language}: an unknown rule must not add an empty line`);
+    assert.ok(!body.includes('<script>'));
+  }
+  app.run("setLanguage('en')");
+  const reviewed = app.run('JSON.stringify(pendingConfirmation.body)');
+  await app.run('sendConfirmedTransfer()');
+  const sent = calls().filter(call => call.url === '/api/transfers');
+  assert.equal(sent.length, 1, 'The detector only warns; it never blocks');
+  assert.equal(JSON.stringify(sent[0].body), reviewed, 'The warning must not change what is sent');
+});
+
+test('No warning is shown for a normal transfer, and a late risk answer for a closed dialog is ignored', async () => {
+  const {app, dialog} = confirmationHarness();
+  app.run(`api = async url => url === '/api/risk-check' ? {score:0, factors:[]} : []`);
+  app.get('recipient').value = '3'; app.get('amount').value = '500';
+  await app.run('openConfirmation(buildTransferRequest())');
+  assert.ok(!app.get('confirmBody').innerHTML.includes('risk-warning'));
+  app.run(`globalThis.waitRisk = new Promise(resolve => { globalThis.releaseRisk = resolve; });
+    api = async url => url === '/api/risk-check' ? waitRisk : [];`);
+  const pending = app.run('openConfirmation(buildTransferRequest())');
+  dialog.close();
+  app.run("releaseRisk({score:75, factors:[{code:'burst', count:5, minutes:10}]})");
+  await pending;
+  assert.equal(app.run('pendingConfirmation'), null);
+  app.get('amount').value = '600';
+  app.run(`api = async url => url === '/api/risk-check' ? new Promise(() => {}) : []`);
+  app.run('openConfirmation(buildTransferRequest())');
+  assert.ok(!app.get('confirmBody').innerHTML.includes('risk-warning'), 'An old answer must not appear on a new dialog');
 });
 
 test('The transfer form handler only opens the confirmation and never calls the API itself', () => {

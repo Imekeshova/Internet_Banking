@@ -24,7 +24,8 @@ PUBLIC = {"/api/session", "/api/login", "/api/register", "/api/password/request-
 PRIVATE_GET = ("/api/profile", "/api/analytics", "/api/accounts", "/api/recipient-lookup", "/api/deposits", "/api/recipients",
                "/api/limits", "/api/audit-logs", "/api/transfers", "/api/transfers/([^/]+)")
 PRIVATE_POST = ("/api/logout", "/api/profile", "/api/account/delete", "/api/next-id", "/api/deposits",
-                "/api/deposits/([^/]+)/close", "/api/scheduled/([^/]+)/cancel", "/api/scheduled", "/api/transfers")
+                "/api/deposits/([^/]+)/close", "/api/scheduled/([^/]+)/cancel", "/api/scheduled", "/api/risk-check",
+                "/api/transfers")
 ADMIN_GET = ("/api/admin/", "/api/admin/summary", "/api/admin/users", "/api/admin/transfers")
 
 

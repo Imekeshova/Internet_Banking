@@ -501,31 +501,49 @@ RISK_BURST_COUNT = 5
 RISK_BURST_MINUTES = 10
 
 
-def assess_risk(db: sqlite3.Connection, user_id: int, recipient_id: int, cents: int) -> tuple[int, list[str]]:
-    """Score a new transfer (0-100) before it is inserted; returns (score, reasons)."""
+def risk_factors(db: sqlite3.Connection, user_id: int, recipient_id: int, cents: int) -> tuple[int, list[dict]]:
+    """Score a new transfer (0-100) before it is inserted; returns (score, factors).
+
+    Each factor has a `code` and the numbers behind it, so the browser can translate it.
+    """
     own = "sender_account_id IN (SELECT id FROM accounts WHERE owner_user_id=?)"
-    score, reasons = 0, []
+    score, factors = 0, []
 
     average = db.execute(f"SELECT AVG(amount_cents) FROM transfers WHERE {own} AND status<>'Failed'",
                          (user_id,)).fetchone()[0]
     if average and cents > RISK_AVG_MULTIPLIER * average:
         score += 40
-        reasons.append(f"Amount is {cents / average:.1f}x the customer's average of {average / CENT:,.2f} KZT")
+        factors.append({"code": "average", "ratio": round(cents / average, 1), "average": round(average / CENT, 2)})
 
     known = db.execute(f"SELECT 1 FROM transfers WHERE {own} AND recipient_account_id=? LIMIT 1",
                        (user_id, recipient_id)).fetchone()
     if not known and cents >= RISK_NEW_RECIPIENT_CENTS:
         score += 35
-        reasons.append(f"Large amount ({cents / CENT:,.2f} KZT) to a new recipient")
+        factors.append({"code": "newRecipient", "amount": cents / CENT})
 
     since = (datetime.now(timezone.utc) - timedelta(minutes=RISK_BURST_MINUTES)).isoformat(timespec="seconds")
     recent = db.execute(f"SELECT COUNT(*) FROM transfers WHERE {own} AND datetime(created_at)>=datetime(?)",
                         (user_id, since)).fetchone()[0]
     if recent >= RISK_BURST_COUNT:  # this transfer would be number recent + 1
         score += 25
-        reasons.append(f"More than {RISK_BURST_COUNT} transfers in {RISK_BURST_MINUTES} minutes")
+        factors.append({"code": "burst", "count": RISK_BURST_COUNT, "minutes": RISK_BURST_MINUTES})
 
-    return min(score, 100), reasons
+    return min(score, 100), factors
+
+
+def risk_reason_text(factor: dict) -> str:
+    """English reason stored in the database and shown in the audit log."""
+    if factor["code"] == "average":
+        return f"Amount is {factor['ratio']:.1f}x the customer's average of {factor['average']:,.2f} KZT"
+    if factor["code"] == "newRecipient":
+        return f"Large amount ({factor['amount']:,.2f} KZT) to a new recipient"
+    return f"More than {factor['count']} transfers in {factor['minutes']} minutes"
+
+
+def assess_risk(db: sqlite3.Connection, user_id: int, recipient_id: int, cents: int) -> tuple[int, list[str]]:
+    """Score a new transfer (0-100) before it is inserted; returns (score, reasons)."""
+    score, factors = risk_factors(db, user_id, recipient_id, cents)
+    return score, [risk_reason_text(factor) for factor in factors]
 
 
 def parse_scheduled_for(value: str) -> datetime:
@@ -638,12 +656,16 @@ def process_scheduled_transfer(request_id: str) -> None:
                 insert_audit(db, scheduled["user_id"], "Scheduled transfer failed", "scheduled_transfer", request_id,
                              f"{scheduled['amount_cents'] / CENT:,.2f} KZT was not sent: {reason}.")
             else:
+                # Scheduled transfers pass the same detector when the money actually moves.
+                risk_score, risk_reasons = assess_risk(db, scheduled["user_id"], scheduled["recipient_account_id"],
+                                                       scheduled["amount_cents"])
                 try:
                     db.execute("""INSERT INTO transfers(request_id,sender_account_id,recipient_account_id,amount_cents,status,
-                        created_at,checked_at,completed_at,failure_reason,description,scheduled_for) VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+                        created_at,checked_at,completed_at,failure_reason,description,scheduled_for,risk_score,risk_reason)
+                        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                                (request_id, scheduled["sender_account_id"], scheduled["recipient_account_id"],
                                 scheduled["amount_cents"], "Completed", timestamp, timestamp, timestamp, None,
-                                scheduled["reminder_note"], scheduled["scheduled_for"]))
+                                scheduled["reminder_note"], scheduled["scheduled_for"], risk_score, "; ".join(risk_reasons)))
                 except sqlite3.IntegrityError:
                     reason = "Transfer reference is already in use"
                     db.execute("UPDATE scheduled_transfers SET status='Failed',failure_reason=?,updated_at=? WHERE request_id=?",
@@ -659,6 +681,9 @@ def process_scheduled_transfer(request_id: str) -> None:
                     add_ledger_entry(db, scheduled["recipient_account_id"], scheduled["amount_cents"], "transfer_in", request_id, timestamp)
                     db.execute("UPDATE scheduled_transfers SET status='Completed',updated_at=? WHERE request_id=?",
                                (timestamp, request_id))
+                    if risk_reasons:
+                        insert_audit(db, scheduled["user_id"], "Transfer flagged as suspicious", "transfer", request_id,
+                                     f"Risk score {risk_score}/100: " + "; ".join(risk_reasons) + ".")
                     insert_audit(db, scheduled["user_id"], "Scheduled transfer completed", "transfer", request_id,
                                  f"{scheduled['amount_cents'] / CENT:,.2f} KZT scheduled transfer completed.")
             db.commit()
@@ -1262,6 +1287,9 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/scheduled":
             self.create_scheduled(user)
             return
+        if path == "/api/risk-check":
+            self.risk_check(user)
+            return
         if path != "/api/transfers":
             self.send_json(404, {"error": "Not found"})
             return
@@ -1354,6 +1382,27 @@ class Handler(BaseHTTPRequestHandler):
             db.commit()
         schedule_transfer(request_id)
         self.send_json(202, self.transfer_payload(row, [sender_id]))
+
+    def risk_check(self, user: sqlite3.Row) -> None:
+        """Preview the detector result for the confirmation dialog. Read-only: nothing is saved or audited."""
+        try:
+            payload = self.read_json()
+            sender_id = account_id_from(payload.get("fromAccountId", 0))
+            phone = normalize_phone(payload.get("recipientPhone"))
+            card = None if phone else normalize_card(payload.get("recipientCard"))
+            account_id = None if phone or card else account_id_from(payload.get("toAccountId", 0))
+            cents = cents_from(payload.get("amount", 0))
+        except (ValueError, TypeError) as exc:
+            self.send_json(400, {"error": str(exc) or "Invalid transfer"})
+            return
+        with connect() as db:
+            sender = db.execute("SELECT id FROM accounts WHERE id=? AND owner_user_id=?", (sender_id, user["user_id"])).fetchone()
+            recipient, missing = self.resolve_recipient(db, user["user_id"], phone, card, account_id)
+            if not sender or not recipient or recipient["id"] == sender_id:
+                self.send_json(400, {"error": missing if not recipient else "Choose one of your accounts and a different recipient"})
+                return
+            score, factors = risk_factors(db, user["user_id"], recipient["id"], cents)
+        self.send_json(200, {"score": score, "factors": factors, "reasons": [risk_reason_text(f) for f in factors]})
 
     def create_scheduled(self, user: sqlite3.Row) -> None:
         try:

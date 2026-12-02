@@ -10,7 +10,7 @@ A local educational banking demo with customer registration and sign-in, account
 | **Akhmettayev Alimansur** | `24B030251` | Data & Database | SQLite schema, integer tiyn precision (`1 KZT = 100 tiyn`), `CHECK`/`UNIQUE` constraints & data governance |
 | **Sultanbekuly Yelnur** | `24B032037` | Application & Development | Server implementation (`server.py`), scheduled transfers, audit log, UI (`index.html`), and `PRAGMA foreign_keys=ON` |
 | **Yernazarov Madiyar** | `24B031756` | Architecture & Security | ERD normalization, network firewall & USB control plan, session/CSRF & access isolation |
-| **Kaldybay Khanshaiym** | `24B032136` | Testing, Analytics & Integration | Automated test suite (`tests/test_bank.py`), data freshness audit (E5), ledger reconciliation & terminal TCO analysis |
+| **Kaldybay Khanshaiym** | `24B032136` | Testing, Analytics & Integration | Suspicious-transfer detector (`risk_score`/`risk_reason`, `tests/test_fraud.py`), transfer confirmation dialog (CONF-01), automated test suite (`tests/test_bank.py`), data freshness audit (E5), ledger reconciliation & terminal TCO analysis |
 
 ## Project Structure
 

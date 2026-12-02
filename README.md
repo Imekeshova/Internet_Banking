@@ -16,23 +16,43 @@ A local educational banking demo with customer registration and sign-in, account
 
 ```text
 Internet_Banking/
+├── docs/
+│   ├── aim_objectives.md     # Project aim and objectives
+│   ├── competitors_swot.md   # Competitor analysis and SWOT
+│   ├── requirements.md       # Requirements traceability table linked to tests
+│   ├── er_diagram.dbml/.png  # Database ER diagram
+│   ├── use_case_diagram.puml/.png # Use case diagram (PlantUML)
+│   └── architecture.puml/.png     # Architecture diagram (PlantUML)
+├── seed/
+│   ├── seed.py           # Demo users, accounts, cards and transfer history
+│   └── README.md         # What the demo data contains
+├── src/
+│   ├── server.py         # Python HTTP server, SQLite database & background worker
+│   ├── index.html        # Single-page web client interface
+│   ├── analytics.js/.css # Statistics tab
+│   ├── date-picker.js/.css # Localized date entry and keyboard-accessible calendar
+│   ├── deposits.js/.css  # Term deposits tab
+│   └── admin.js/.css     # Administrator panel
 ├── tests/
 │   ├── __init__.py       # Test package; adds src/ to the import path
+│   ├── helpers/app_harness.cjs # Shared DOM adapter for the JavaScript tests
 │   ├── test_bank.py      # Core, security, audit & reconciliation tests
 │   ├── test_analytics.py # Period boundaries, aggregation, privacy & migration
 │   ├── test_limits.py    # Invalid inputs and UTC+5 daily-limit boundaries
 │   ├── test_scheduled.py # Scheduled transfer lifecycle and recovery
 │   ├── test_fraud.py     # Suspicious-transfer detector rules and audit flags
+│   ├── test_cards.py     # Card and phone numbers, transfers by card
+│   ├── test_deposits.py  # Opening, interest and closing of term deposits
+│   ├── test_admin.py     # Administrator panel API
+│   ├── test_security.py  # Access control, sessions, cookies and configuration
+│   ├── test_login_limit.py # Sign-in attempt limit
+│   ├── test_seed.py      # Demo data and ledger reconciliation
 │   ├── test_ui.cjs       # Localization and form behavior checks
 │   ├── test_analytics_ui.cjs # Async statistics and keyboard-focus regressions
-│   └── test_date_picker.cjs # Date parsing, leap years and timezone independence
-├── src/
-│   ├── analytics.js      # Statistics rendering and API refresh
-│   ├── analytics.css     # Statistics cards and responsive layout
-│   ├── date-picker.js    # Localized date entry and keyboard-accessible calendar
-│   ├── date-picker.css   # Calendar and date-field layout
-│   ├── index.html        # Single-page web client interface
-│   └── server.py         # Python HTTP server, SQLite database & background worker
+│   ├── test_date_picker.cjs # Date parsing, leap years and timezone independence
+│   └── test_features_ui.cjs # Admin, deposits and phone/card transfer screens
+├── .env.example          # All settings with safe example values
+├── render.yaml           # Render deployment config
 ├── start.bat             # One-click Windows launcher
 └── README.md             # Project documentation
 ```
@@ -189,11 +209,13 @@ From the repository root:
 python -m unittest discover -v
 ```
 
-With Node.js installed, run the dependency-free JavaScript checks for translation coverage, form behavior, async statistics, keyboard focus and syntax:
+With Node.js installed, run the dependency-free JavaScript checks for translation coverage, form behavior, async statistics, keyboard focus, the admin and deposit tabs and syntax:
 
 ```powershell
-node --test tests/test_ui.cjs tests/test_analytics_ui.cjs tests/test_date_picker.cjs
+node --test tests/test_ui.cjs tests/test_analytics_ui.cjs tests/test_date_picker.cjs tests/test_features_ui.cjs
 ```
+
+Both commands only use temporary databases, so they can be run while the demo server is open.
 
 ### Covered Verification Areas
 
@@ -206,6 +228,13 @@ node --test tests/test_ui.cjs tests/test_analytics_ui.cjs tests/test_date_picker
 * **Suspicious-transfer detector (`test_fraud.py`):** each rule's threshold (above 3× average, exactly 3× not flagged, new vs known recipient, burst of more than 5 transfers in 10 minutes and older transfers excluded), failed transfers not lowering the average, combined scores, the audit-log flag, and that a flagged transfer is still processed.
 * **Scheduled transfers (`test_scheduled.py`):** deferred debit, cancellation, execution-time checks, retry safety and restart recovery.
 * **Input boundaries (`test_limits.py`):** strict account IDs, oversized/nonfinite amounts, no unintended records/timers on rejection and inclusive/exclusive UTC+5 day boundaries.
+* **Cards and phone transfers (`test_cards.py`):** unique demo phone and card numbers that survive a restart, a new card on registration, transfers by card (immediate and scheduled), unknown or malformed cards rejected without a transfer, no sending to your own card from the same account, and the recipient name shown before confirmation.
+* **Term deposits (`test_deposits.py`):** opening moves money once per reference, interest grows with time, early closing returns only the principal, closing after maturity pays interest once, end-of-month maturity dates, invalid deposits rejected, and customers cannot see or close each other's deposits.
+* **Administrator panel (`test_admin.py`):** only the administrator can use the endpoints (also when the role is removed during an open session), the user list has no secrets, the summary matches the database, status/suspicious filters, search with Cyrillic in any case, paging without overlaps and invalid filters rejected.
+* **Access control and configuration (`test_security.py`):** every server endpoint is listed and checked for a session, CSRF token of the same session, admin-only routes, expired sessions, no other customers' private data in responses, secure cookie flag only on HTTPS, password-reset links that stop working after a change, hidden query strings in the log, and `.env.example`/`.gitignore` contents.
+* **Sign-in limit (`test_login_limit.py`):** 5 failed attempts in 15 minutes per email or IP, the sixth is blocked even with the right password, the block ends after 15 minutes, survives a restart, is audited once, and a forwarded IP is only trusted behind a configured proxy.
+* **Demo data and ledger (`test_seed.py`):** a new database gets complete demo users and a history over several weeks with every outcome, a restart adds nothing, demo cards are never valid real card numbers, and every account reconciles with its ledger entries after transfers, deposits, registration and deletion; a changed balance is detected.
+* **Admin, deposit and send-by screens (`test_features_ui.cjs`):** the admin tab is hidden from customers, filters send canonical values and ignore late answers, the deposit confirmation sends once, early closing needs a second click, phone lookup waits until typing stops, switching the send-by method clears the old preview, and every tab follows the chosen language.
 * **UI behavior (`test_ui.cjs`, `test_analytics_ui.cjs`):** preserved form values and canonical statuses, language-aware dates/validation, hidden-field constraints, safe rendering, stale-response isolation and statistics refresh recovery. These tests execute application JavaScript with lightweight DOM adapters; browser layout is checked separately.
 * **Transfer confirmation (`test_ui.cjs`, CONF-01):** nothing is sent before confirmation, the reviewed snapshot is sent once, cancel/Escape/sign-out send nothing, scheduled details and translations, escaping of user text; after a successful transfer the next one gets a new reference (no false `409`), while a resend after a network error keeps the same reference (no double debit).
 * **Date controls (`test_date_picker.cjs`):** strict localized/ISO parsing, Gregorian leap years, minute precision, language roundtrips and results independent of four operating-system timezones. UI integration additionally checks ISO filtering/submission values and scheduling bounds.
@@ -215,6 +244,8 @@ Backend verification on 25 November 2026: **64 Python tests passed**. The subseq
 Date-control follow-up on 26 November 2026: **44 JavaScript checks and the public-asset allowlist/MIME test passed**. Browser checks verified localized placeholders/months/weekdays/actions, selection and preservation across EN/RU/KK, Escape and arrow keys, history filtering/clearing, and calendar fit at 1280px, 390px and 320px. A temporary-database schedule entered as `27.11.2026 14:35` sent `2026-11-27T14:35` and was stored as `2026-11-27T09:35:00+00:00`, then cancelled.
 
 Final pre-defense verification on 29 November 2026 (current `main`): **74 Python tests passed** (including 10 fraud-detector tests) and **61 JavaScript checks passed**. Browser checks on a fresh temporary database covered sign-in (seeded balance 90,000 KZT), the transfer confirmation dialog, a 95,000 KZT transfer that failed for insufficient funds and was flagged as suspicious without changing the balance, a completed 500 KZT transfer, a second transfer after a completed one using a new reference, a safe retry without a second debit, a scheduled 700 KZT transfer cancelled without a balance change, the audit log in EN/RU/KK, and Statistics in KK (10,500 KZT and 2 transfers; failed and cancelled entries excluded). No browser console errors were reported.
+
+Verification on 2 December 2026 (current `main`, after the move to `src/`, `tests/` and `seed/`): **149 Python tests passed** and **86 JavaScript checks passed** (4 files). On the running demo with seeded data we also checked: every private endpoint returns `401` without sign-in and a change without the CSRF token returns `403`; `GET /api/analytics` returns a week from Monday 00:00 and a month from the 1st 00:00 in UTC+5, and its totals match the completed outgoing transfers in the database (2 transfers, 16,300 KZT for both periods); each account balance equals the sum of its ledger entries; there are no negative balances, foreign-key errors or `Pending` transfers older than 5 minutes (E5). The Statistics tab showed the same numbers with no console errors.
 
 ## Security, Privacy & Ethics Compliance
 

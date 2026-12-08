@@ -387,7 +387,7 @@ Suggested rollout path if this demo were evolved into a real service:
 | --- | --- | --- | --- |
 | **1. Pilot (current)** | Prove core transfer logic | Local demo, automated tests, ledger reconciliation | All tests pass; balances match ledger |
 | **2. Hardening** | Production-grade security and data | Move to a managed database, HTTPS, rate limiting, monitoring, independent security review | No critical findings; audit trail complete |
-| **3. Branch rollout** | Add physical channel | Terminals with PCI-PTS PIN pad, USB whitelisting, receipt printer with digital-receipt fallback | Terminal TCO within approved budget (about 4.4 million KZT per terminal over 5 years, see [Terminal TCO analysis](docs/terminal_tco.md)) |
+| **3. Branch rollout** | Add physical channel | Terminals with PCI-PTS PIN pad, USB whitelisting, receipt printer with digital-receipt fallback | Terminal TCO within the proposed budget of 4.5 million KZT per terminal (estimate: about 4.2 million over 5 years, see [Terminal TCO analysis](docs/terminal_tco.md)) |
 | **4. Scale & extend** | New services | Open-banking APIs, fraud analytics, support tooling | Measured reduction in failed/duplicate transfers and support tickets |
 
 **Key risks and mitigations**

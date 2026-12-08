@@ -1,9 +1,9 @@
 # Branch Terminal — Total Cost of Ownership (TCO)
 
-Prepared by Kaldybay Khanshaiym (Testing, Analytics & Integration), Team 48.
-Prices collected on 2 December 2026. All amounts are in KZT, VAT included where the seller shows it.
+Prepared by Kaldybay Khanshaiym (Testing, Analytics & Integration), Team 3.
+Prices collected on 2 and 8 December 2026. All amounts are in KZT, VAT included where the seller shows it.
 
-> **Draft.** Items marked ⚠ are assumptions or prices that still need a written quote from a supplier.
+> All prices come from public listings and official tariff pages in Kazakhstan, with a link and access date for each. Items marked ⚠ are estimates: our own assumptions, or a price for a similar product.
 
 ## 1. What we are costing
 
@@ -21,19 +21,19 @@ We use a **5-year** period: this is a common service life for kiosk hardware and
 
 ## 2. Prices and sources
 
-| # | Item | Price used | Source (accessed 2 Dec 2026) |
+| # | Item | Price used | Source (accessed 2–8 Dec 2026) |
 | --- | --- | ---: | --- |
 | P1 | Self-service kiosk ЭК-15 (ITB-TRADE, Almaty), includes a card-payment module | 1,308,000 | [satu.kz listing](https://satu.kz/p117286750-terminal-samoobsluzhivaniya.html), [itb-terminal.kz](https://itb-terminal.kz/p117286752-terminal-samoobsluzhivaniya.html) |
-| P2 | PIN pad PAX SP30: $179–250 in the US, 14,490–16,900 RUB in Russia; we take $250 × 455.58 | 113,900 ⚠ | [allstarterminals.com](https://allstarterminals.com/products/pax-sp30-pin-pad-sp30-00l264-01ea), [pos-center.ru](https://pos-center.ru/pos-periphery/pax-sp30/), USD rate below |
+| P2 | PIN pad PAX SP20, InfoCart, Almaty (in stock); other Almaty offers from 13,000 | 30,000 ⚠ | [infocart.satu.kz](https://infocart.satu.kz/p1102652-pin-pad-pin.html) |
 | P3 | Receipt printer MEGAPOS S80, 80 mm, USB, auto-cutter (other 80 mm models: 22,709–39,000) | 29,990 | [satu.kz, 80 mm printers](https://satu.kz/Chekovyj-printer-80mm.html) |
-| P4 | USB fingerprint scanner ZKTeco SLK20R: 7,650–12,400 RUB; no KZT price found | 80,000 ⚠ | [saby.ru](https://saby.ru/catalog/X4865823) |
-| R1 | USD/KZT official rate, National Bank of Kazakhstan, 2 Dec 2026 | 455.58 | [airpress.kz](https://airpress.kz/economics/kurs-valyut-na-2-dekabrya-2026/), [mybuh.kz](https://mybuh.kz/news/kursy-valyut-na-2-dekabrya-2026-g) |
+| P4 | USB fingerprint scanner ZKTeco ZK9500, Pulsar Systems, Almaty (other shops 24,960–36,200) | 26,520 | [pulsar.kz](https://pulsar.kz/p59747948-nastolnyj-usb-schityvatel.html), [tradekz.kz](https://tradekz.kz/p77931854-nastolnyj-schityvatel-otpechatkov.html) |
+| R1 | USD/KZT official rate, National Bank of Kazakhstan, 2 Dec 2026 (only to show totals in USD) | 455.58 | [airpress.kz](https://airpress.kz/economics/kurs-valyut-na-2-dekabrya-2026/), [mybuh.kz](https://mybuh.kz/news/kursy-valyut-na-2-dekabrya-2026-g) |
 | R2 | Electricity for businesses, Almaty, from 12 Sep 2026, per kWh incl. VAT | 50.03 | [esalmaty.kz business tariffs](https://www.esalmaty.kz/ru/business-tariffs), [duna.kz](https://duna.kz/research/kazakhstan/kommunalnye-tarify-dlya-biznesa-almaty-astana) |
 | R3 | Internet: Kazakhtelecom "Internet 100", per month (home tariff, used as a lower bound) | 5,799 ⚠ | [finance.kz](https://finance.kz/internet/kazakhtelekom) |
 | R4 | Thermal paper roll, 80 mm | 551 | [satu.kz, 80 mm printers and paper](https://satu.kz/Chekovyj-printer-80mm.html) |
 | R5 | IT support technician, Almaty, 1–3 years' experience, per month (net) | 400,000 | [hh.kz vacancies](https://hh.kz/vacancies/inzhener_linux/polnaya_zanyatost) (ARYSTAN IT GROUP); other offers 210,000–650,000 |
 
-**PCI-PTS warning.** The SP30 datasheet lists it as PCI PTS 3.x. Version 3.x approvals are no longer accepted for new deployments, so for a real rollout we must pick a PIN pad that has a current approval in the [PCI SSC device list](https://www.pcisecuritystandards.org/assessors_and_solutions/pin_transaction_devices). Prices of current models are similar, so we keep P2 as an estimate.
+**PCI-PTS warning.** The InfoCart listing gives PCI PTS 2.1 for this SP20. Old PTS versions are no longer accepted for new deployments, so for a real rollout we need the SP20 V4 (PCI PTS 4.x) or another PIN pad with a current approval in the [PCI SSC device list](https://www.pcisecuritystandards.org/assessors_and_solutions/pin_transaction_devices). We assume a similar price, so P2 stays marked as an estimate.
 
 ## 3. Assumptions
 
@@ -54,12 +54,12 @@ We use a **5-year** period: this is a common service life for kiosk hardware and
 | Item | KZT |
 | --- | ---: |
 | Kiosk (P1) | 1,308,000 |
-| PIN pad (P2) | 113,900 |
+| PIN pad (P2) | 30,000 |
 | Receipt printer (P3) | 29,990 |
-| Fingerprint scanner (P4) | 80,000 |
-| **Hardware total** | **1,531,890** |
-| Installation and setup, 10% (A1) | 153,189 |
-| **Year 0 total** | **1,685,079** |
+| Fingerprint scanner (P4) | 26,520 |
+| **Hardware total** | **1,394,510** |
+| Installation and setup, 10% (A1) | 139,451 |
+| **Year 0 total** | **1,533,961** |
 
 **Running costs (per year)**
 
@@ -68,41 +68,41 @@ We use a **5-year** period: this is a common service life for kiosk hardware and
 | Electricity | 1,095 kWh × 50.03 (A2, R2) | 54,783 |
 | Internet | 5,799 × 12 (R3) | 69,588 |
 | Thermal paper | 52 × 551 (A3, R4) | 28,652 |
-| Service contract and spare parts | 10% × 1,531,890 (A4) | 153,189 |
+| Service contract and spare parts | 10% × 1,394,510 (A4) | 139,451 |
 | Technician time | 5% × 400,000 × 12 (A5, R5) | 240,000 |
-| **Total per year** | | **546,212** |
+| **Total per year** | | **532,474** |
 
 **5-year TCO**
 
 | | Year 0 | Year 1 | Year 2 | Year 3 | Year 4 | Year 5 | **Total** |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| One-time | 1,685,079 | – | – | – | – | – | 1,685,079 |
-| Running | – | 546,212 | 546,212 | 546,212 | 546,212 | 546,212 | 2,731,060 |
-| **Total** | 1,685,079 | 546,212 | 546,212 | 546,212 | 546,212 | 546,212 | **4,416,139** |
+| One-time | 1,533,961 | – | – | – | – | – | 1,533,961 |
+| Running | – | 532,474 | 532,474 | 532,474 | 532,474 | 532,474 | 2,662,370 |
+| **Total** | 1,533,961 | 532,474 | 532,474 | 532,474 | 532,474 | 532,474 | **4,196,331** |
 
-That is about **4.42 million KZT (≈ $9,700)** per terminal over 5 years, or about **73,600 KZT per month**.
-The purchase price is only **38%** of the TCO; running costs, mostly technician time and the service contract, are the other **62%**.
+That is about **4.20 million KZT (≈ $9,200)** per terminal over 5 years, or about **69,900 KZT per month**.
+The purchase price is only **37%** of the TCO; running costs, mostly technician time and the service contract, are the other **63%**.
 
-For a pilot with **5 branches** (one terminal each): 5 × 4,416,139 = **22,080,695 KZT** over 5 years.
+For a pilot with **5 branches** (one terminal each): 5 × 4,196,331 = **20,981,655 KZT** over 5 years.
 
 ## 5. Sensitivity
 
 | Change | New 5-year TCO per terminal | Difference |
 | --- | ---: | ---: |
-| Base case | 4,416,139 | – |
-| Cheaper wall-mounted kiosk ЭК-16 at 1,140,000 ([satu.kz](https://satu.kz/Terminal-samoobsluzhivaniya.html)) instead of ЭК-15 | 4,147,339 | −6% |
-| Business internet with SLA costs twice the home tariff | 4,764,079 | +8% |
-| One technician for 10 terminals instead of 20 | 5,616,139 | +27% |
-| No fingerprint scanner (PIN only) | 4,288,139 | −3% |
+| Base case | 4,196,331 | – |
+| Cheaper wall-mounted kiosk ЭК-16 at 1,140,000 ([satu.kz](https://satu.kz/Terminal-samoobsluzhivaniya.html)) instead of ЭК-15 | 3,927,531 | −6% |
+| Kazakhtelecom office package with SIP telephony, 35,200 per month ([kazaktelecom.kz](https://kazaktelecom.kz/office/), dealer page), paid for the terminal alone | 5,960,391 | +42% |
+| One technician for 10 terminals instead of 20 | 5,396,331 | +29% |
+| No fingerprint scanner (PIN only) | 4,153,899 | −1% |
 
-Staff time changes the result much more than the hardware choice, so the number of terminals per technician should be agreed before the rollout.
+Staff time and the internet contract change the result much more than the hardware choice, so the number of terminals per technician should be agreed before the rollout.
 
 ## 6. Conclusion
 
-- One terminal costs about 4.4 million KZT over 5 years; a 5-branch pilot costs about 22 million KZT.
-- The budget for phase 3 is: ⚠ **[approved budget — fill in]**. If the budget is at least 4.5 million KZT per terminal, the plan fits with a small reserve.
-- The biometric scanner adds only about 3% to the TCO, so it is worth keeping as a second factor.
-- Before a real decision, we would ask at least two suppliers for written quotes on the kiosk, a PIN pad with a current PCI-PTS approval and business internet, and compare buying with leasing.
+- One terminal costs about 4.2 million KZT over 5 years; a 5-branch pilot costs about 21 million KZT.
+- We propose a budget of **4.5 million KZT per terminal over 5 years** (22.5 million KZT for a 5-branch pilot). The estimate of 4.20 million fits it with a reserve of about 304,000 KZT per terminal; a higher price from a supplier quote would show up here first.
+- The biometric scanner adds only about 1% to the TCO, so it is worth keeping as a second factor.
+- The estimate uses public prices only. Before a real purchase the bank would ask suppliers for written quotes on the kiosk, a PIN pad with a current PCI-PTS approval and business internet, and compare buying with leasing.
 
 ## 7. Method
 

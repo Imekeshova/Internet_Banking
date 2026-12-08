@@ -875,3 +875,17 @@ test('Sign-in limit messages are translated in every language without losing val
   }
   assert.equal(app.run("AUDIT_ACTIONS['Sign-in blocked']"), 'auditLoginBlocked');
 });
+
+test('A name that ends with a period is not followed by a second one', () => {
+  const app = appHarness();
+  for (const language of ['en', 'ru', 'kk']) {
+    app.run(`language = '${language}'`);
+    const notice = app.run("t('transferNotice', {status:'Completed', amount:'1 500 KZT', recipient:'Dias T.', reference:'TR-1'})");
+    assert.ok(notice.includes('Dias T.') && !notice.includes('Dias T..'), `${language}: ${notice}`);
+    assert.ok(notice.endsWith('TR-1.'), 'A value without a period keeps the template period');
+  }
+  app.run("language = 'en'");
+  assert.equal(app.run("t('auditUserUnblockedDetails', {name:'Dias T.'})"), 'Unblocked Dias T.');
+  assert.equal(app.run("t('auditUserUnblockedDetails', {name:'Erlan'})"), 'Unblocked Erlan.');
+  assert.equal(app.run("t('auditUserUnblockedDetails')"), 'Unblocked {name}.', 'A missing value stays visible as before');
+});

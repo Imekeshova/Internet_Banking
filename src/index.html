@@ -1068,7 +1068,8 @@
   const LANGUAGE_STORAGE_KEY = 'northstar.language';
   let language = 'en';
   try { const saved = localStorage.getItem(LANGUAGE_STORAGE_KEY); if (Object.hasOwn(I18N, saved)) language = saved; } catch {}
-  function t(key, params = {}) { return String(I18N[language][key] ?? I18N.en[key] ?? key).replace(/\{(\w+)\}/g, (match, name) => Object.hasOwn(params, name) ? String(params[name]) : match); }
+  // A value that already ends a sentence ("Dias T.") does not get the template's own period too.
+  function t(key, params = {}) { return String(I18N[language][key] ?? I18N.en[key] ?? key).replace(/\{(\w+)\}(\.?)/g, (match, name, dot) => { if (!Object.hasOwn(params, name)) return match; const value = String(params[name]); return value + (dot && value.endsWith('.') ? '' : dot); }); }
   const $ = id => document.getElementById(id);
   const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   function money(value) { return new Intl.NumberFormat(NUMBER_LOCALES[language], {style:'currency', currency:'KZT', minimumFractionDigits:2, maximumFractionDigits:2}).format(value); }

@@ -96,6 +96,36 @@ Object.assign(I18N.kk, {
   admErrNotFound: 'Бұл пайдаланушы енді жоқ.', admErrAlreadyBlocked: 'Пайдаланушы бұғатталған.',
   admErrNotBlocked: 'Пайдаланушы бұғатталмаған.', admErrRole: 'Дұрыс рөлді таңдаңыз.'
 });
+Object.assign(I18N.en, {
+  admFindTitle: 'Search users, transfers and deposits', admFindLabel: 'Search everything',
+  admFindPlaceholder: 'Name, email, phone, card, account or reference',
+  admFindHint: 'Type at least 2 characters. Phone and card numbers can be typed with or without spaces.',
+  admFindUsers: 'Users', admFindTransfers: 'Transfers', admFindDeposits: 'Deposits',
+  admFindMore: 'Showing the first {shown} of {total}.',
+  admFindNone: 'Nothing found for “{query}”.', admFindGroupNone: 'No matches.', admFindLoading: 'Searching…',
+  admFindError: 'Could not search. Try again.', admDepositTerm: '{months} months at {rate}',
+  admDepActive: 'Active', admDepMatured: 'Matured', admDepClosed: 'Closed'
+});
+Object.assign(I18N.ru, {
+  admFindTitle: 'Поиск по пользователям, переводам и депозитам', admFindLabel: 'Искать везде',
+  admFindPlaceholder: 'Имя, почта, телефон, карта, счёт или номер',
+  admFindHint: 'Введите не меньше 2 символов. Телефон и карту можно вводить с пробелами или без.',
+  admFindUsers: 'Пользователи', admFindTransfers: 'Переводы', admFindDeposits: 'Депозиты',
+  admFindMore: 'Показаны первые {shown} из {total}.',
+  admFindNone: 'По запросу «{query}» ничего не найдено.', admFindGroupNone: 'Совпадений нет.', admFindLoading: 'Ищем…',
+  admFindError: 'Не удалось выполнить поиск. Попробуйте ещё раз.', admDepositTerm: '{months} мес. под {rate}',
+  admDepActive: 'Активен', admDepMatured: 'Срок истёк', admDepClosed: 'Закрыт'
+});
+Object.assign(I18N.kk, {
+  admFindTitle: 'Пайдаланушылар, аударымдар және депозиттер бойынша іздеу', admFindLabel: 'Барлығынан іздеу',
+  admFindPlaceholder: 'Аты, пошта, телефон, карта, шот немесе нөмір',
+  admFindHint: 'Кемінде 2 таңба енгізіңіз. Телефон мен картаны бос орынмен де, онсыз да жазуға болады.',
+  admFindUsers: 'Пайдаланушылар', admFindTransfers: 'Аударымдар', admFindDeposits: 'Депозиттер',
+  admFindMore: 'Барлығы {total}, алғашқы {shown} көрсетілген.',
+  admFindNone: '«{query}» бойынша ештеңе табылмады.', admFindGroupNone: 'Сәйкестік жоқ.', admFindLoading: 'Іздеу…',
+  admFindError: 'Іздеу мүмкін болмады. Қайталап көріңіз.', admDepositTerm: '{months} ай, {rate}',
+  admDepActive: 'Белсенді', admDepMatured: 'Мерзімі аяқталды', admDepClosed: 'Жабылған'
+});
 // admin-catalog:end
 
 (() => {
@@ -106,6 +136,8 @@ Object.assign(I18N.kk, {
   let generation = 0, pageRequest = 0, searchTimer = null;
   // User management: the open form ({mode:'create'} or {mode:'edit', id}), the action awaiting a second click, its message.
   let form = null, confirming = null, busy = false, userMessage = null;
+  // One search box over users, transfers and deposits: the last answer, its query, and request bookkeeping.
+  let found = null, findError = false, findRequest = 0, findTimer = null;
   const USER_ERRORS = {
     'You cannot block, delete or remove the role of your own account': 'admErrSelf',
     'This user has money, transfers or deposits. Block the user instead': 'admErrHistory',
@@ -118,6 +150,9 @@ Object.assign(I18N.kk, {
   view.innerHTML = `<div class="adm-heading"><div><h2 id="admTitle"></h2><p id="admSubtitle"></p></div>
       <button type="button" class="stat-refresh" id="admRefresh">↻</button></div>
     <div class="notice" id="admNotice" role="status" aria-live="polite"></div>
+    <section class="card adm-section adm-find" aria-labelledby="admFindTitle"><h3 id="admFindTitle"></h3>
+      <input id="admFind" type="search" maxlength="100" autocomplete="off"><p class="sub" id="admFindHint"></p>
+      <div id="admFindResults" aria-live="polite"></div></section>
     <div class="adm-summary" id="admSummary"></div>
     <section class="card adm-section" aria-labelledby="admTransfersTitle"><div class="sectionhead"><h3 id="admTransfersTitle"></h3><span id="admShown" aria-live="polite"></span></div>
       <div class="adm-filters"><input id="admSearch" type="search" maxlength="100"><select id="admStatus"></select>
@@ -222,6 +257,57 @@ Object.assign(I18N.kk, {
     $a('admFormSave').textContent = t(busy ? 'admSaving' : editing ? 'admSave' : 'admCreate');
     $a('admFormSave').disabled = busy;
   }
+  function findGroup(titleKey, group, item) {
+    const head = `<h4 class="adm-find-title">${esc(t(titleKey))} <span class="adm-find-count">${esc(group.total)}</span></h4>`;
+    if (!group.total) return `<div class="adm-find-group">${head}<p class="sub">${esc(t('admFindGroupNone'))}</p></div>`;
+    const more = group.total > group.items.length ? `<p class="sub">${esc(t('admFindMore', {shown: group.items.length, total: group.total}))}</p>` : '';
+    return `<div class="adm-find-group">${head}<ul class="adm-find-list">${group.items.map(entry => `<li>${item(entry)}</li>`).join('')}</ul>${more}</div>`;
+  }
+  const DEPOSIT_KEYS = {Active: 'admDepActive', Matured: 'admDepMatured', Closed: 'admDepClosed'};
+  function renderFind() {
+    $a('admFindTitle').textContent = t('admFindTitle');
+    $a('admFind').placeholder = t('admFindPlaceholder'); $a('admFind').setAttribute('aria-label', t('admFindLabel'));
+    $a('admFindHint').textContent = t('admFindHint');
+    const query = $a('admFind').value.trim(), box = $a('admFindResults');
+    if (query.length < 2) { box.innerHTML = ''; return; }
+    if (findError) { box.innerHTML = empty('admFindError'); return; }
+    if (!found || found.query !== query) { box.innerHTML = empty('admFindLoading'); return; }
+    if (!found.users.total && !found.transfers.total && !found.deposits.total) {
+      box.innerHTML = `<div class="empty">${esc(t('admFindNone', {query}))}</div>`; return;
+    }
+    box.innerHTML = `<div class="adm-find-groups">${[
+      findGroup('admFindUsers', found.users, user => `<span class="person">${esc(user.name)}</span>`
+        + (user.blocked ? ` <span class="pill Blocked">${esc(t('admBlockedPill'))}</span>` : '')
+        + sub([user.email, user.phone, user.role === 'admin' ? t('admRoleAdmin') : ''].filter(Boolean).join(' · '))
+        + sub(user.accounts.map(account => account.cardMasked).join(', '))),
+      findGroup('admFindTransfers', found.transfers, item => `<span class="person">${esc(item.from)} → ${esc(item.to)}</span> `
+        + `<span class="money">${esc(money(item.amount))}</span> <span class="pill ${STATUSES.includes(item.status) ? item.status : ''}">${esc(statusText(item.status))}</span>`
+        + sub(`${date(item.createdAt)} · ${item.description ? item.description + ' · ' : ''}${item.requestId}`)),
+      findGroup('admFindDeposits', found.deposits, deposit => {
+        const status = deposit.status === 'Active' && deposit.matured ? 'Matured' : deposit.status;
+        return `<span class="person">${esc(deposit.owner)}</span> <span class="money">${esc(money(deposit.principal))}</span> `
+          + `<span class="pill ${status === 'Closed' ? 'Cancelled' : status === 'Matured' ? 'Scheduled' : 'Completed'}">${esc(t(DEPOSIT_KEYS[status]))}</span>`
+          + sub(`${t('admDepositTerm', {months: deposit.termMonths, rate: `${deposit.rate}%`})} · ${deposit.accountNumber} · ${deposit.reference}`);
+      }),
+    ].join('')}</div>`;
+  }
+  async function find() {
+    const query = $a('admFind').value.trim(), requestGeneration = generation, request = ++findRequest;
+    findError = false;
+    if (query.length < 2 || !visible()) { found = null; renderFind(); return; }
+    renderFind();
+    try {
+      const result = await api('/api/admin/search?' + new URLSearchParams({q: query}));
+      // Typing quickly sends several searches; only the answer to the newest one is shown.
+      if (requestGeneration !== generation || request !== findRequest) return;
+      found = result;
+    } catch (problem) {
+      if (requestGeneration !== generation || request !== findRequest || problem.name === 'AbortError') return;
+      findError = true;
+    }
+    renderFind();
+  }
+
   function renderUserMessage() {
     const el = $a('admUserNotice');
     el.className = userMessage ? 'notice show ' + userMessage.kind : 'notice';
@@ -238,7 +324,7 @@ Object.assign(I18N.kk, {
     $a('admStatus').value = status; $a('admStatus').setAttribute('aria-label', t('admStatusLabel'));
     $a('admNotice').className = error ? 'notice show error' : 'notice';
     $a('admNotice').textContent = error ? t(error === 'Administrator access is required' ? 'admDenied' : 'admError') : '';
-    renderSummary(); renderTransfers(); renderUsers(); renderForm(); renderUserMessage();
+    renderFind(); renderSummary(); renderTransfers(); renderUsers(); renderForm(); renderUserMessage();
   }
 
   async function loadPage() {
@@ -266,8 +352,8 @@ Object.assign(I18N.kk, {
   function turn(step) { offset = Math.max(0, offset + step * (page?.pageSize ?? 0)); attempt(loadPage); }
   function reset() {
     generation++; clearTimeout(searchTimer); summary = users = page = error = null; offset = 0;
-    form = confirming = userMessage = null; busy = false;
-    for (const id of ['admSearch', 'admUName', 'admUEmail', 'admUPhone', 'admUPassword']) $a(id).value = '';
+    form = confirming = userMessage = found = null; busy = findError = false; clearTimeout(findTimer); findRequest++;
+    for (const id of ['admSearch', 'admFind', 'admUName', 'admUEmail', 'admUPhone', 'admUPassword']) $a(id).value = '';
     $a('admStatus').value = ''; $a('admFlagged').checked = false; render();
   }
 
@@ -282,6 +368,7 @@ Object.assign(I18N.kk, {
       userMessage = {kind: 'success', text: () => done(result)}; form = confirming = null;
       const [nextSummary, nextUsers] = await Promise.all([api('/api/admin/summary'), api('/api/admin/users')]);
       if (requestGeneration === generation) { summary = nextSummary; users = nextUsers; }
+      if ($a('admFind').value.trim().length >= 2) find();  // a changed or deleted user must not stay in old results
     } catch (problem) {
       if (requestGeneration !== generation || problem.name === 'AbortError') return;
       userMessage = {kind: 'error', text: userError(problem)}; confirming = null;
@@ -304,7 +391,8 @@ Object.assign(I18N.kk, {
     } else change(`/api/admin/users/${form.id}`, body, user => t('admUpdated', {name: user.name}));
   }
 
-  $a('admRefresh').onclick = loadAll;
+  $a('admRefresh').onclick = () => { loadAll(); if ($a('admFind').value.trim().length >= 2) find(); };
+  $a('admFind').addEventListener('input', () => { clearTimeout(findTimer); findTimer = setTimeout(find, 300); });
   $a('admNewUser').onclick = () => openForm(null);
   $a('admFormCancel').onclick = () => { form = null; render(); };
   $a('admUserForm').addEventListener('submit', saveForm);

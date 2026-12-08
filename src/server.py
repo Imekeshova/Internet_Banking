@@ -949,6 +949,53 @@ def admin_transfers(status: str, search: str, flagged: bool, offset: int) -> dic
         for row in found[offset:offset + ADMIN_PAGE_SIZE]]}
 
 
+ADMIN_FIND_LIMIT = 10  # results shown per group; the totals count all matches
+
+
+def search_matches(query: str, texts: list, digit_fields: list) -> bool:
+    """Case-insensitive text match, or digits inside a phone, card or account number (spaces and + ignored)."""
+    needle = query.casefold()
+    if any(needle in str(value).casefold() for value in texts if value):
+        return True
+    digits = re.sub(r"[^0-9]", "", query)
+    variants = {digits, "7" + digits[1:] if len(digits) == 11 and digits.startswith("8") else digits}
+    return len(digits) >= 4 and any(variant in re.sub(r"[^0-9]", "", str(value))
+                                    for value in digit_fields if value for variant in variants)
+
+
+def admin_search(query: str) -> dict:
+    """One search box for users, transfers and deposits; each group returns its first matches and a total."""
+    as_of = datetime.now(timezone.utc)
+    with connect() as db:
+        users = db.execute("SELECT id,full_name,email,phone_number,role,created_at,blocked_at FROM users ORDER BY id").fetchall()
+        accounts = db.execute("""SELECT a.owner_user_id,a.label,a.card_number,c.account_number FROM accounts a
+            JOIN customers c ON c.id=a.customer_id WHERE a.owner_user_id IS NOT NULL ORDER BY a.id""").fetchall()
+        found_users = []
+        for user in users:
+            own = [a for a in accounts if a["owner_user_id"] == user["id"]]
+            numbers = [a["account_number"] for a in own] + [a["card_number"] for a in own]
+            if search_matches(query, [user["full_name"], user["email"], user["role"], *numbers],
+                              [user["phone_number"], *numbers]):
+                found_users.append((user, own))
+        user_items = [admin_user_payload(user, own, user_has_history(db, user["id"]))
+                      for user, own in found_users[:ADMIN_FIND_LIMIT]]
+        deposits = db.execute("""SELECT d.*,c.account_number,a.label,u.full_name owner_name,u.email owner_email
+            FROM deposits d JOIN accounts a ON a.id=d.account_id JOIN customers c ON c.id=a.customer_id
+            JOIN users u ON u.id=d.user_id ORDER BY d.opened_at DESC,d.id DESC""").fetchall()
+        found_deposits = [row for row in deposits if search_matches(
+            query, [row["request_id"], row["owner_name"], row["owner_email"], row["account_number"], row["status"]],
+            [row["account_number"]])]
+    transfers = admin_transfers("", query, False, 0)
+    return {
+        "query": query, "limit": ADMIN_FIND_LIMIT,
+        "users": {"total": len(found_users), "items": user_items},
+        "transfers": {"total": transfers["total"], "items": transfers["transfers"][:ADMIN_FIND_LIMIT]},
+        "deposits": {"total": len(found_deposits), "items": [
+            {**deposit_payload(row, as_of), "owner": row["owner_name"], "ownerEmail": row["owner_email"]}
+            for row in found_deposits[:ADMIN_FIND_LIMIT]]},
+    }
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "BankingDemo/2.0"
 
@@ -1208,6 +1255,12 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(200, admin_summary())
         elif path == "/api/admin/users":
             self.send_json(200, admin_users())
+        elif path == "/api/admin/search":
+            query = parse_qs(urlparse(self.path).query).get("q", [""])[0].strip()
+            if not 2 <= len(query) <= ADMIN_SEARCH_LENGTH:
+                self.send_json(400, {"error": "Enter 2 to 100 characters to search"})
+                return
+            self.send_json(200, admin_search(query))
         elif path == "/api/admin/transfers":
             query = parse_qs(urlparse(self.path).query)
             status = query.get("status", [""])[0]

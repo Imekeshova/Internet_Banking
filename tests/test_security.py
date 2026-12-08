@@ -26,7 +26,7 @@ PRIVATE_GET = ("/api/profile", "/api/analytics", "/api/accounts", "/api/recipien
 PRIVATE_POST = ("/api/logout", "/api/profile", "/api/account/delete", "/api/next-id", "/api/deposits",
                 "/api/deposits/([^/]+)/close", "/api/scheduled/([^/]+)/cancel", "/api/scheduled", "/api/risk-check",
                 "/api/transfers")
-ADMIN_GET = ("/api/admin/", "/api/admin/summary", "/api/admin/users", "/api/admin/transfers")
+ADMIN_GET = ("/api/admin/", "/api/admin/summary", "/api/admin/users", "/api/admin/transfers", "/api/admin/search")
 ADMIN_POST = ("/api/admin/users", "/api/admin/users/([0-9]{1,9})(?:/(block|unblock|delete))?")
 
 

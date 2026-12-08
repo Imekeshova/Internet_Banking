@@ -354,6 +354,22 @@
     "invalidDetails": "Invalid details",
     "emailExists": "An account with this email already exists",
     "wrongPassword": "Email or password is incorrect",
+    "accountBlocked": "This account is blocked. Contact the bank",
+    "auditUserCreated": "User created",
+    "auditUserUpdated": "User updated",
+    "auditUserBlocked": "User blocked",
+    "auditUserUnblocked": "User unblocked",
+    "auditUserDeleted": "User deleted",
+    "auditUserCreatedDetails": "Created {name} as {role}.",
+    "auditUserUpdatedDetails": "Updated {name}: {fields}.",
+    "auditUserBlockedDetails": "Blocked {name}; signed out and {count} scheduled transfers cancelled.",
+    "auditUserUnblockedDetails": "Unblocked {name}.",
+    "auditUserDeletedDetails": "Deleted {name}, who had no money, transfers or deposits.",
+    "roleCustomer": "customer",
+    "roleAdmin": "administrator",
+    "fieldName": "name",
+    "fieldPhone": "phone number",
+    "fieldRole": "role",
     "loginBlocked": "Too many failed sign-in attempts. Try again in {minutes} min.",
     "auditLoginBlocked": "Sign-in blocked",
     "auditLoginBlockedDetails": "Sign-in was blocked for {minutes} minutes after {count} failed attempts.",
@@ -661,6 +677,22 @@
     "invalidDetails": "Некорректные данные",
     "emailExists": "Аккаунт с этой почтой уже существует",
     "wrongPassword": "Неверная почта или пароль",
+    "accountBlocked": "Этот аккаунт заблокирован. Обратитесь в банк",
+    "auditUserCreated": "Пользователь создан",
+    "auditUserUpdated": "Пользователь изменён",
+    "auditUserBlocked": "Пользователь заблокирован",
+    "auditUserUnblocked": "Пользователь разблокирован",
+    "auditUserDeleted": "Пользователь удалён",
+    "auditUserCreatedDetails": "Создан пользователь {name}, роль: {role}.",
+    "auditUserUpdatedDetails": "Изменено у {name}: {fields}.",
+    "auditUserBlockedDetails": "Заблокирован {name}; сессии завершены, отменено запланированных переводов: {count}.",
+    "auditUserUnblockedDetails": "Разблокирован {name}.",
+    "auditUserDeletedDetails": "Удалён {name}: не было денег, переводов и депозитов.",
+    "roleCustomer": "клиент",
+    "roleAdmin": "администратор",
+    "fieldName": "имя",
+    "fieldPhone": "телефон",
+    "fieldRole": "роль",
     "loginBlocked": "Слишком много неудачных попыток входа. Повторите через {minutes} мин.",
     "auditLoginBlocked": "Вход заблокирован",
     "auditLoginBlockedDetails": "Вход заблокирован на {minutes} мин. после неудачных попыток: {count}.",
@@ -968,6 +1000,22 @@
     "invalidDetails": "Жарамсыз деректер",
     "emailExists": "Бұл поштамен тіркелгі бұрыннан бар",
     "wrongPassword": "Пошта немесе құпиясөз қате",
+    "accountBlocked": "Бұл тіркелгі бұғатталған. Банкке хабарласыңыз",
+    "auditUserCreated": "Пайдаланушы құрылды",
+    "auditUserUpdated": "Пайдаланушы өзгертілді",
+    "auditUserBlocked": "Пайдаланушы бұғатталды",
+    "auditUserUnblocked": "Пайдаланушы бұғаттан шығарылды",
+    "auditUserDeleted": "Пайдаланушы жойылды",
+    "auditUserCreatedDetails": "{name} құрылды, рөлі: {role}.",
+    "auditUserUpdatedDetails": "{name} үшін өзгертілді: {fields}.",
+    "auditUserBlockedDetails": "{name} бұғатталды; сессиялар аяқталды, болдырылмаған жоспарлы аударымдар: {count}.",
+    "auditUserUnblockedDetails": "{name} бұғаттан шығарылды.",
+    "auditUserDeletedDetails": "{name} жойылды: ақшасы, аударымдары және депозиттері болмаған.",
+    "roleCustomer": "клиент",
+    "roleAdmin": "әкімші",
+    "fieldName": "аты",
+    "fieldPhone": "телефон нөмірі",
+    "fieldRole": "рөлі",
     "loginBlocked": "Кіру әрекеттері тым көп рет сәтсіз болды. {minutes} минуттан кейін қайталап көріңіз.",
     "auditLoginBlocked": "Кіру бұғатталды",
     "auditLoginBlockedDetails": "Сәтсіз әрекеттерден кейін ({count}) кіру {minutes} минутқа бұғатталды.",
@@ -1045,7 +1093,7 @@
   function statusText(value) { const canonical = String(value || ''); return t('status' + canonical.charAt(0).toUpperCase() + canonical.slice(1).toLowerCase()); }
   function accountLabel(value) { return value === 'Everyday account' ? t('everydayAccount') : value === 'Savings account' ? t('savingsAccount') : value || t('account'); }
   const msg = (key, params = {}) => ({key, params});
-  const SYSTEM_KEYS = ['positiveAmount','validAmount','validEmail','validSchedule','validDate','passwordResetInvalid','passwordResetNotConfigured','requestLarge','invalidRequest','invalidRequestData','signInRequired','tokenExpired','auditDenied','transferNotFound','notFound','scheduledNotFound','invalidReference','descriptionLong','invalidTransfer','differentRecipient','referenceScheduled','referenceMismatch','scheduleFuture','scheduleYear','reminderLong','invalidScheduled','referenceUsed','enterOldPassword','passwordLength','newPasswordLength','passwordMismatch','newPasswordMismatch','passwordDifferent','invalidPassword','wrongOldPassword','nameLength','enterPassword','invalidDetails','emailExists','wrongPassword','insufficientFunds','unavailableAccount','amountBelow','amountAbove','dailyWouldExceed','insufficientScheduled','passwordChanged','noAccount','sessionExpired','requestFailed','phoneInvalid','phoneDuplicate','phoneRecipientNotFound','emailDuplicate','currentPasswordRequired','currentPasswordInvalid','deleteConfirmationRequired','emailReserved','cardInvalid','cardRecipientNotFound'];
+  const SYSTEM_KEYS = ['positiveAmount','validAmount','validEmail','validSchedule','validDate','passwordResetInvalid','passwordResetNotConfigured','requestLarge','invalidRequest','invalidRequestData','signInRequired','tokenExpired','auditDenied','transferNotFound','notFound','scheduledNotFound','invalidReference','descriptionLong','invalidTransfer','differentRecipient','referenceScheduled','referenceMismatch','scheduleFuture','scheduleYear','reminderLong','invalidScheduled','referenceUsed','enterOldPassword','passwordLength','newPasswordLength','passwordMismatch','newPasswordMismatch','passwordDifferent','invalidPassword','wrongOldPassword','nameLength','enterPassword','invalidDetails','emailExists','wrongPassword','insufficientFunds','unavailableAccount','amountBelow','amountAbove','dailyWouldExceed','insufficientScheduled','passwordChanged','noAccount','sessionExpired','requestFailed','phoneInvalid','phoneDuplicate','phoneRecipientNotFound','emailDuplicate','currentPasswordRequired','currentPasswordInvalid','deleteConfirmationRequired','emailReserved','cardInvalid','cardRecipientNotFound','accountBlocked'];
   const SYSTEM_MESSAGES = Object.fromEntries(SYSTEM_KEYS.map(key => [I18N.en[key], key]));
   SYSTEM_MESSAGES['Transfer reference is already in use'] = 'referenceUsed';
   SYSTEM_MESSAGES['insufficient funds'] = 'insufficientFunds';
@@ -1234,7 +1282,7 @@
     if (selectedTransferDetails) { selectedTransferDetails = historyEntries.find(entry => entry.requestId === selectedTransferDetails.requestId) || selectedTransferDetails; renderDetails(); }
     for (const id of notices.keys()) renderNotice($(id));
   }
-  const AUDIT_ACTIONS = {'Transfer failed':'auditTransferFailed','Transfer completed':'auditTransferCompleted','Scheduled transfer failed':'auditScheduledFailed','Scheduled transfer completed':'auditScheduledCompleted','Transfer details viewed':'auditDetailsViewed','User signed out':'auditSignedOut','Scheduled transfer cancelled':'auditCancelled','Transfer retry received':'auditRetry','Transfer rejected':'auditRejected','Transfer submitted':'auditSubmitted','Scheduled transfer created':'auditScheduledCreated','Transfer flagged as suspicious':'auditFlagged','Password changed':'auditPasswordChanged','Account registered':'auditRegistered','User signed in':'auditSignedIn','Sign-in blocked':'auditLoginBlocked','Deposit opened':'auditDepositOpened','Deposit closed':'auditDepositClosed'};
+  const AUDIT_ACTIONS = {'Transfer failed':'auditTransferFailed','Transfer completed':'auditTransferCompleted','Scheduled transfer failed':'auditScheduledFailed','Scheduled transfer completed':'auditScheduledCompleted','Transfer details viewed':'auditDetailsViewed','User signed out':'auditSignedOut','Scheduled transfer cancelled':'auditCancelled','Transfer retry received':'auditRetry','Transfer rejected':'auditRejected','Transfer submitted':'auditSubmitted','Scheduled transfer created':'auditScheduledCreated','Transfer flagged as suspicious':'auditFlagged','Password changed':'auditPasswordChanged','Account registered':'auditRegistered','User signed in':'auditSignedIn','User created':'auditUserCreated','User updated':'auditUserUpdated','User blocked':'auditUserBlocked','User unblocked':'auditUserUnblocked','User deleted':'auditUserDeleted','Sign-in blocked':'auditLoginBlocked','Deposit opened':'auditDepositOpened','Deposit closed':'auditDepositClosed'};
   function auditDetails(value) {
     let match; const text = String(value || ''), amount = raw => money(Number(raw.replaceAll(',', '')));
     if ((match = text.match(/^([\d,.]+) KZT was not sent: (.+)\.$/))) return t('auditNotSent', {amount:amount(match[1]), reason:systemText(match[2])});
@@ -1252,6 +1300,12 @@
     if ((match = text.match(/^(.+) changed the account password\. All active sessions were signed out\.$/))) return t('auditPasswordDetails', {name:match[1]});
     if ((match = text.match(/^(.+) account registered\.$/))) return t('auditUserRegistered', {name:match[1]});
     if ((match = text.match(/^Sign-in was blocked for (\d+) minutes after (\d+) failed attempts\.$/))) return t('auditLoginBlockedDetails', {minutes:match[1], count:match[2]});
+    // Administrator user management (server.py admin_post)
+    if ((match = text.match(/^Created (.+) as (customer|admin)\.$/))) return t('auditUserCreatedDetails', {name:match[1], role:t(match[2] === 'admin' ? 'roleAdmin' : 'roleCustomer')});
+    if ((match = text.match(/^Updated (.+): ((?:name|phone number|role)(?:, (?:name|phone number|role))*)\.$/))) return t('auditUserUpdatedDetails', {name:match[1], fields:match[2].split(', ').map(field => t({name:'fieldName', 'phone number':'fieldPhone', role:'fieldRole'}[field])).join(', ')});
+    if ((match = text.match(/^Blocked (.+); signed out and (\d+) scheduled transfers cancelled\.$/))) return t('auditUserBlockedDetails', {name:match[1], count:match[2]});
+    if ((match = text.match(/^Unblocked (.+)\.$/))) return t('auditUserUnblockedDetails', {name:match[1]});
+    if ((match = text.match(/^Deleted (.+), who had no money, transfers or deposits\.$/))) return t('auditUserDeletedDetails', {name:match[1]});
     if ((match = text.match(/^(.+) user signed in\.$/))) return t('auditUserIn', {name:match[1]});
     if ((match = text.match(/^Opened a (\d+)-month deposit of ([\d,.]+) KZT at ([\d.]+)% per year\.$/))) return t('auditDepositOpenedDetails', {months:match[1], amount:amount(match[2]), rate:new Intl.NumberFormat(NUMBER_LOCALES[language], {style:'percent', minimumFractionDigits:1, maximumFractionDigits:2}).format(Number(match[3]) / 100)});
     if ((match = text.match(/^Closed deposit early; ([\d,.]+) KZT was returned without interest\.$/))) return t('auditDepositClosedEarly', {amount:amount(match[1])});

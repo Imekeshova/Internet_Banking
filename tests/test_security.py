@@ -27,6 +27,7 @@ PRIVATE_POST = ("/api/logout", "/api/profile", "/api/account/delete", "/api/next
                 "/api/deposits/([^/]+)/close", "/api/scheduled/([^/]+)/cancel", "/api/scheduled", "/api/risk-check",
                 "/api/transfers")
 ADMIN_GET = ("/api/admin/", "/api/admin/summary", "/api/admin/users", "/api/admin/transfers")
+ADMIN_POST = ("/api/admin/users", "/api/admin/users/([0-9]{1,9})(?:/(block|unblock|delete))?")
 
 
 class SecurityChecks(unittest.TestCase):
@@ -55,18 +56,18 @@ class SecurityChecks(unittest.TestCase):
 
     @staticmethod
     def example(path):
-        return path.replace("([^/]+)", "TR-" + "A" * 32)
+        return path.replace("([^/]+)", "TR-" + "A" * 32).replace("([0-9]{1,9})(?:/(block|unblock|delete))?", "2/block")
 
     # ---------- access ----------
     def test_every_endpoint_in_the_server_is_covered_here(self):
         source = "".join(inspect.getsource(method) for method in
-                         (server.Handler.do_GET, server.Handler.do_POST, server.Handler.admin_get))
+                         (server.Handler.do_GET, server.Handler.do_POST, server.Handler.admin_get, server.Handler.admin_post))
         found = set(re.findall(r'"(/api/[^"]*)"', source))
-        self.assertEqual(found, PUBLIC | set(PRIVATE_GET) | set(PRIVATE_POST) | set(ADMIN_GET),
+        self.assertEqual(found, PUBLIC | set(PRIVATE_GET) | set(PRIVATE_POST) | set(ADMIN_GET) | set(ADMIN_POST),
                          "Add a new endpoint to one of the lists so that its access is checked")
 
     def test_private_endpoints_require_a_session(self):
-        for method, paths in (("GET", PRIVATE_GET + ADMIN_GET), ("POST", PRIVATE_POST)):
+        for method, paths in (("GET", PRIVATE_GET + ADMIN_GET), ("POST", PRIVATE_POST + ADMIN_POST)):
             for path in paths:
                 for cookie in ("", "bank_session=invented"):
                     with self.subTest(method=method, path=path, cookie=cookie):
@@ -76,7 +77,7 @@ class SecurityChecks(unittest.TestCase):
     def test_changes_require_the_csrf_token_of_the_same_session(self):
         cookie, _ = self.login(DIAS)
         _, other = self.login(AMINA)
-        for path in PRIVATE_POST:
+        for path in PRIVATE_POST + ADMIN_POST:
             for csrf in ("", "invented", other):
                 with self.subTest(path=path, csrf=csrf):
                     self.assertEqual(invoke("POST", self.example(path), {}, cookie=cookie, csrf=csrf)[0], 403)
@@ -86,6 +87,10 @@ class SecurityChecks(unittest.TestCase):
         cookie, _ = self.login(DIAS)
         for path in ADMIN_GET + ("/api/audit-logs",):
             self.assertEqual(invoke("GET", path, cookie=cookie)[0], 403, path)
+        _, csrf = self.login(DIAS)
+        cookie = self.headers["Set-Cookie"].split(";", 1)[0]
+        for path in ADMIN_POST:
+            self.assertEqual(invoke("POST", self.example(path), {}, cookie=cookie, csrf=csrf)[0], 403, path)
 
     def test_expired_session_is_rejected(self):
         cookie, _ = self.login(DIAS)

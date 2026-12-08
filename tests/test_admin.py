@@ -64,7 +64,8 @@ class AdminPanelChecks(unittest.TestCase):
             cards = [row[0] for row in db.execute("SELECT card_number FROM accounts")]
             self.assertEqual(len(users), db.execute("SELECT COUNT(*) FROM users").fetchone()[0])
         aruzhan = users[0]
-        self.assertEqual(set(aruzhan), {"id", "name", "email", "phone", "role", "createdAt", "accounts"})
+        self.assertEqual(set(aruzhan), {"id", "name", "email", "phone", "role", "createdAt", "blocked", "blockedAt",
+                                        "canDelete", "accounts"})
         self.assertEqual((aruzhan["email"], aruzhan["phone"], aruzhan["role"]), (ARUZHAN, "+77011001042", "admin"))
         self.assertEqual(aruzhan["accounts"][0]["cardMasked"], "4400 •••• •••• 1042")
         self.assertEqual(len(next(u for u in users if u["name"] == "Timur A.")["accounts"]), 2)

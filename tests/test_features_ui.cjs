@@ -13,7 +13,8 @@ function withApi(app, routes) {
   app.sandbox.fakeApi = (url, options = {}) => {
     const call = {url, method: options.method || 'GET', body: options.body ? JSON.parse(options.body) : null};
     calls.push(call);
-    const route = Object.keys(routes).find(prefix => url.startsWith(prefix));
+    // The longest matching prefix wins, so '/api/admin/users/' is not answered by '/api/admin/users'.
+    const route = Object.keys(routes).filter(prefix => url.startsWith(prefix)).sort((a, b) => b.length - a.length)[0];
     const answer = route ? routes[route] : undefined;
     if (answer === 'wait') return new Promise((resolve, reject) => waiting.push({call, resolve, reject}));
     if (answer instanceof Error) return Promise.reject(answer);
@@ -405,5 +406,124 @@ test('Language buttons translate every tab, remember the choice and mark the pre
       ['adminTab', 'adminTab'], ['depTitle', 'depTitle'], ['admTitle', 'admTitle'], ['auditToggle', 'auditLog']]) {
       assert.equal(text(app, id), t(app, language, key), `${language}: ${id}`);
     }
+  }
+});
+
+// ---------------------------------------------------------------- admin user management
+
+const MANAGED = [
+  {...USERS[0], name: 'Aruzhan S.', blocked: false, blockedAt: null, canDelete: false},
+  {...USERS[1], phone: '+77012008821', blocked: false, blockedAt: null, canDelete: false},
+  {id: 15, name: 'Erlan <b>S.</b>', email: 'erlan@example.test', phone: null, role: 'customer', createdAt: '2026-12-08T10:00:00+00:00',
+   blocked: true, blockedAt: '2026-12-08T11:00:00+00:00', canDelete: true, accounts: []},
+];
+async function managedApp(routes = {}) {
+  const {app, api} = adminApp({'/api/admin/users': call => call.method === 'POST'
+    ? {...call.body, id: 16, email: call.body.email || 'dias@example.test', blocked: false, canDelete: true, accounts: []} : MANAGED, ...routes});
+  signIn(app, ADMIN);
+  app.run("setBankView('admin')");
+  await settle();
+  return {app, api};
+}
+const userButton = (app, attribute, id) => app.get('admUsers').querySelector(`[${attribute}="${id}"]`);
+const clickUser = (app, attribute, id) => app.get('admUsers').dispatchEvent({type: 'click', target: userButton(app, attribute, id)});
+const adminPosts = api => api.calls.filter(call => call.method === 'POST');
+
+test('Each user row offers the allowed actions only: no blocking or deleting yourself, delete only without history', async () => {
+  const {app} = await managedApp();
+  const users = app.get('admUsers').innerHTML;
+  assert.ok(userButton(app, 'data-adm-edit', 1) && !userButton(app, 'data-adm-block', 1) && !userButton(app, 'data-adm-delete', 1),
+    'The administrator can edit their own name but not block or delete themselves');
+  assert.ok(userButton(app, 'data-adm-block', 2) && !userButton(app, 'data-adm-delete', 2), 'A user with history can only be blocked');
+  assert.ok(userButton(app, 'data-adm-unblock', 15) && userButton(app, 'data-adm-delete', 15));
+  assert.ok(users.includes(t(app, 'en', 'admOnlyBlock')) && users.includes(`>${t(app, 'en', 'admBlockedPill')}<`));
+  assert.ok(users.includes('Erlan &lt;b&gt;S.&lt;/b&gt;') && !users.includes('<b>S.'), 'Names are escaped');
+  assert.ok(app.get('admSummary').innerHTML.includes(t(app, 'en', 'admBlockedMeta').replace('{count}', 0)));
+});
+
+test('Creating a customer sends the form once and reloads the list', async () => {
+  const {app, api} = await managedApp();
+  app.get('admNewUser').onclick();
+  assert.equal(app.get('admUserForm').classList.contains('hidden'), false);
+  assert.equal(app.get('admUPasswordField').classList.contains('hidden'), false);
+  app.get('admUName').value = ' Erlan S. '; app.get('admUEmail').value = 'erlan@example.test';
+  app.get('admUPhone').value = '+7 701 555 44 33'; app.get('admUPassword').value = 'TemporaryPass1';
+  app.get('admURole').value = 'admin'; app.get('admURole').dispatchEvent({type: 'change'});
+  const before = api.urls('/api/admin/users').length;
+  app.get('admUserForm').dispatchEvent({type: 'submit', preventDefault() {}});
+  app.get('admUserForm').dispatchEvent({type: 'submit', preventDefault() {}});
+  await settle();
+  assert.equal(adminPosts(api).length, 1, 'A double submit creates one user');
+  assert.deepEqual(adminPosts(api)[0], {url: '/api/admin/users', method: 'POST', body: {name: 'Erlan S.', phone: '+7 701 555 44 33',
+    role: 'admin', email: 'erlan@example.test', password: 'TemporaryPass1'}});
+  assert.ok(api.urls('/api/admin/users').length > before + 1, 'The list is read again after the change');
+  assert.equal(text(app, 'admUserNotice'), t(app, 'en', 'admCreated').replace('{name}', 'Erlan S.'));
+  assert.ok(app.get('admUserForm').classList.contains('hidden'));
+});
+
+test('Editing sends name, phone and role only, and the administrator cannot change their own role', async () => {
+  const {app, api} = await managedApp();
+  clickUser(app, 'data-adm-edit', 2);
+  assert.equal(app.get('admUName').value, 'Dias T.');
+  assert.equal(app.get('admUEmail').disabled, true);
+  assert.ok(app.get('admUPasswordField').classList.contains('hidden'));
+  app.get('admUName').value = 'Dias Tulegenov';
+  app.get('admUserForm').dispatchEvent({type: 'submit', preventDefault() {}});
+  await settle();
+  assert.deepEqual(adminPosts(api)[0], {url: '/api/admin/users/2', method: 'POST',
+    body: {name: 'Dias Tulegenov', phone: '+77012008821', role: 'customer'}});
+  clickUser(app, 'data-adm-edit', 1);
+  assert.equal(app.get('admURole').disabled, true);
+  assert.ok(text(app, 'admFormHint').includes(t(app, 'en', 'admOwnRole')));
+  app.get('admFormCancel').onclick();
+  assert.ok(app.get('admUserForm').classList.contains('hidden'));
+  assert.equal(adminPosts(api).length, 1, 'Cancel sends nothing');
+});
+
+test('Blocking and deleting need a second click, and "keep" sends nothing', async () => {
+  const {app, api} = await managedApp();
+  clickUser(app, 'data-adm-block', 2);
+  assert.ok(app.get('admUsers').innerHTML.includes(t(app, 'en', 'admConfirmBlock').replace('{name}', 'Dias T.')));
+  assert.deepEqual(adminPosts(api), []);
+  clickUser(app, 'data-adm-keep', 2);
+  assert.equal(userButton(app, 'data-adm-confirm', 2), null);
+  clickUser(app, 'data-adm-delete', 15);
+  clickUser(app, 'data-adm-confirm', 15);
+  await settle();
+  assert.deepEqual(adminPosts(api).map(call => call.url), ['/api/admin/users/15/delete']);
+  assert.equal(text(app, 'admUserNotice'), t(app, 'en', 'admDeletedNotice').replace('{name}', 'Erlan <b>S.</b>'));
+});
+
+test('Server refusals are shown in the chosen language and nothing else changes', async () => {
+  const {app} = await managedApp({'/api/admin/users/': new Error('This user has money, transfers or deposits. Block the user instead')});
+  app.run("setLanguage('kk')");
+  clickUser(app, 'data-adm-delete', 15);
+  clickUser(app, 'data-adm-confirm', 15);
+  await settle();
+  assert.equal(text(app, 'admUserNotice'), t(app, 'kk', 'admErrHistory'));
+  assert.equal(app.get('admUserNotice').className, 'notice show error');
+  assert.equal(userButton(app, 'data-adm-confirm', 15), null, 'The confirmation closes after a refusal');
+});
+
+test('Signing out closes the user form and forgets what was typed', async () => {
+  const {app} = await managedApp();
+  app.get('admNewUser').onclick();
+  app.get('admUPassword').value = 'TemporaryPass1';
+  app.run('resetBankState()');
+  assert.equal(app.get('admUPassword').value, '');
+  assert.ok(app.get('admUserForm').classList.contains('hidden'));
+});
+
+test('User management texts and the sign-in refusal are translated', async () => {
+  const {app} = await managedApp();
+  for (const language of ['ru', 'kk', 'en']) {
+    app.run(`setLanguage('${language}')`);
+    assert.equal(text(app, 'admNewUser'), t(app, language, 'admNewUser'));
+    assert.ok(app.get('admUsers').innerHTML.includes(`>${t(app, language, 'admBlock')}<`));
+    assert.equal(app.run("systemText('This account is blocked. Contact the bank')"), t(app, language, 'accountBlocked'));
+    assert.equal(app.run("auditDetails('Updated Dias T.: name, role.')"),
+      t(app, language, 'auditUserUpdatedDetails').replace('{name}', 'Dias T.').replace('{fields}', `${t(app, language, 'fieldName')}, ${t(app, language, 'fieldRole')}`));
+    assert.equal(app.run("auditDetails('Blocked Dias T.; signed out and 2 scheduled transfers cancelled.')"),
+      t(app, language, 'auditUserBlockedDetails').replace('{name}', 'Dias T.').replace('{count}', 2));
   }
 });

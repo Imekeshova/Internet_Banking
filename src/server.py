@@ -355,6 +355,8 @@ def init_db() -> None:
         if "phone_number" not in user_columns:
             db.execute("ALTER TABLE users ADD COLUMN phone_number TEXT")
         db.execute("CREATE UNIQUE INDEX IF NOT EXISTS users_phone_unique ON users(phone_number) WHERE phone_number IS NOT NULL")
+        if "blocked_at" not in user_columns:  # set by an administrator; NULL means the user is active
+            db.execute("ALTER TABLE users ADD COLUMN blocked_at TEXT")
 
         # Old checked_at values were overwritten when receipts were viewed. Recover
         # completion from a success audit or a matching completed schedule instead.
@@ -630,7 +632,8 @@ def process_scheduled_transfer(request_id: str) -> None:
 
             sender = db.execute("SELECT balance_cents,owner_user_id FROM accounts WHERE id=?",
                                 (scheduled["sender_account_id"],)).fetchone()
-            recipient = db.execute("SELECT id FROM accounts WHERE id=?", (scheduled["recipient_account_id"],)).fetchone()
+            recipient = db.execute("""SELECT a.id FROM accounts a LEFT JOIN users u ON u.id=a.owner_user_id
+                WHERE a.id=? AND u.blocked_at IS NULL""", (scheduled["recipient_account_id"],)).fetchone()
             reason = None
             if not sender or sender["owner_user_id"] != scheduled["user_id"] or not recipient:
                 reason = "Account is no longer available"
@@ -853,23 +856,69 @@ def admin_summary() -> dict:
         users = db.execute("SELECT COUNT(*) FROM users").fetchone()[0]
         transfers, suspicious = db.execute("SELECT COUNT(*),COALESCE(SUM(risk_score>0),0) FROM transfers").fetchone()
         scheduled = db.execute("SELECT COUNT(*) FROM scheduled_transfers WHERE status='Scheduled'").fetchone()[0]
+        blocked = db.execute("SELECT COUNT(*) FROM users WHERE blocked_at IS NOT NULL").fetchone()[0]
         today_count, today_cents = db.execute("""SELECT COUNT(*),COALESCE(SUM(amount_cents),0) FROM transfers
             WHERE status='Completed' AND datetime(completed_at)>=datetime(?) AND datetime(completed_at)<datetime(?)""",
                                               (start_utc, end_utc)).fetchone()
-    return {"users": users, "transfers": transfers, "scheduled": scheduled, "suspicious": suspicious,
+    return {"users": users, "blocked": blocked, "transfers": transfers, "scheduled": scheduled, "suspicious": suspicious,
             "todayCount": today_count, "todayAmount": today_cents / CENT}
+
+
+def user_has_history(db: sqlite3.Connection, user_id: int) -> bool:
+    """Money, transfers, schedules or deposits must stay on record, so such a user is blocked, not deleted."""
+    own = "SELECT id FROM accounts WHERE owner_user_id=:user"
+    return bool(db.execute(f"""SELECT
+        EXISTS(SELECT 1 FROM accounts WHERE owner_user_id=:user AND balance_cents<>0)
+        OR EXISTS(SELECT 1 FROM transfers WHERE sender_account_id IN ({own}) OR recipient_account_id IN ({own}))
+        OR EXISTS(SELECT 1 FROM scheduled_transfers WHERE user_id=:user OR sender_account_id IN ({own})
+                  OR recipient_account_id IN ({own}))
+        OR EXISTS(SELECT 1 FROM deposits WHERE user_id=:user)""", {"user": user_id}).fetchone()[0])
 
 
 def admin_users() -> list[dict]:
     """Every user with masked cards; password hashes and balances are never selected."""
     with connect() as db:
-        users = db.execute("SELECT id,full_name,email,phone_number,role,created_at FROM users ORDER BY id").fetchall()
+        users = db.execute("SELECT id,full_name,email,phone_number,role,created_at,blocked_at FROM users ORDER BY id").fetchall()
         accounts = db.execute("""SELECT a.owner_user_id,a.label,a.card_number,c.account_number FROM accounts a
             JOIN customers c ON c.id=a.customer_id WHERE a.owner_user_id IS NOT NULL ORDER BY a.id""").fetchall()
-    return [{"id": u["id"], "name": u["full_name"], "email": u["email"], "phone": u["phone_number"], "role": u["role"],
-             "createdAt": u["created_at"],
-             "accounts": [{"label": a["label"], "number": a["account_number"], "cardMasked": mask_card(a["card_number"])}
-                          for a in accounts if a["owner_user_id"] == u["id"]]} for u in users]
+        history = {u["id"]: user_has_history(db, u["id"]) for u in users}
+    return [admin_user_payload(u, [a for a in accounts if a["owner_user_id"] == u["id"]], history[u["id"]]) for u in users]
+
+
+def admin_user_payload(user: sqlite3.Row, accounts: list[sqlite3.Row], has_history: bool) -> dict:
+    return {"id": user["id"], "name": user["full_name"], "email": user["email"], "phone": user["phone_number"],
+            "role": user["role"], "createdAt": user["created_at"], "blocked": user["blocked_at"] is not None,
+            "blockedAt": user["blocked_at"], "canDelete": not has_history,
+            "accounts": [{"label": a["label"], "number": a["account_number"], "cardMasked": mask_card(a["card_number"])}
+                         for a in accounts]}
+
+
+def admin_user(db: sqlite3.Connection, user_id: int) -> dict:
+    user = db.execute("SELECT id,full_name,email,phone_number,role,created_at,blocked_at FROM users WHERE id=?",
+                      (user_id,)).fetchone()
+    accounts = db.execute("""SELECT a.owner_user_id,a.label,a.card_number,c.account_number FROM accounts a
+        JOIN customers c ON c.id=a.customer_id WHERE a.owner_user_id=? ORDER BY a.id""", (user_id,)).fetchall()
+    return admin_user_payload(user, accounts, user_has_history(db, user_id))
+
+
+def admin_user_fields(payload: dict, creating: bool) -> dict:
+    """Validate the fields an administrator may set; email and password are set only when creating."""
+    name = str(payload.get("name", "")).strip()
+    role = payload.get("role", "customer")
+    if not 2 <= len(name) <= 80:
+        raise ValueError("Name must be between 2 and 80 characters")
+    if role not in ("customer", "admin"):
+        raise ValueError("Choose a valid role")
+    fields = {"name": name, "phone": normalize_phone(payload.get("phone")), "role": role}
+    if creating:
+        email = str(payload.get("email", "")).strip().lower()
+        password = str(payload.get("password", ""))
+        if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email) or len(email) > 254:
+            raise ValueError("Enter a valid email address")
+        if not 12 <= len(password) <= 128:
+            raise ValueError("Password must be 12–128 characters")
+        fields.update(email=email, password=password)
+    return fields
 
 
 def admin_transfers(status: str, search: str, flagged: bool, offset: int) -> dict:
@@ -943,7 +992,7 @@ class Handler(BaseHTTPRequestHandler):
         with connect() as db:
             row = db.execute("""SELECT s.session_id,s.user_id,s.csrf_token,u.full_name,u.email,u.phone_number,u.role
                 FROM sessions s JOIN users u ON u.id=s.user_id
-                WHERE s.session_id=? AND s.expires_at>?""",
+                WHERE s.session_id=? AND s.expires_at>? AND u.blocked_at IS NULL""",
                 (sid, int(datetime.now(timezone.utc).timestamp()))).fetchone()
             return row
 
@@ -1032,7 +1081,7 @@ class Handler(BaseHTTPRequestHandler):
             with connect() as db:
                 rows = db.execute("""SELECT a.id,c.account_number,u.full_name FROM accounts a
                     JOIN customers c ON c.id=a.customer_id JOIN users u ON u.id=a.owner_user_id
-                    WHERE a.owner_user_id<>? ORDER BY u.full_name""",
+                    WHERE a.owner_user_id<>? AND u.blocked_at IS NULL ORDER BY u.full_name""",
                                   (user["user_id"],)).fetchall()
                 self.send_json(200, [{"id": r["id"], "name": r["full_name"], "number": r["account_number"]} for r in rows])
             return
@@ -1117,12 +1166,15 @@ class Handler(BaseHTTPRequestHandler):
         """Find the receiving account by phone (primary account), card number or saved account ID."""
         if phone:
             row = db.execute("""SELECT a.* FROM users u JOIN accounts a ON a.owner_user_id=u.id
-                WHERE u.phone_number=? AND u.id<>? ORDER BY a.id LIMIT 1""", (phone, user_id)).fetchone()
+                WHERE u.phone_number=? AND u.id<>? AND u.blocked_at IS NULL ORDER BY a.id LIMIT 1""", (phone, user_id)).fetchone()
             return row, "No account was found for this phone number"
+        # A blocked customer cannot receive new transfers; they look like an unknown recipient.
+        active = "NOT EXISTS (SELECT 1 FROM users u WHERE u.id=accounts.owner_user_id AND u.blocked_at IS NOT NULL)"
         if card:
-            row = db.execute("SELECT * FROM accounts WHERE card_number=? AND owner_user_id IS NOT NULL", (card,)).fetchone()
+            row = db.execute(f"SELECT * FROM accounts WHERE card_number=? AND owner_user_id IS NOT NULL AND {active}",
+                             (card,)).fetchone()
             return row, "No account was found for this card number"
-        row = db.execute("SELECT * FROM accounts WHERE id=?", (account_id,)).fetchone()
+        row = db.execute(f"SELECT * FROM accounts WHERE id=? AND {active}", (account_id,)).fetchone()
         return row, "Choose one of your accounts and a different recipient"
 
     def lookup_recipient(self, user: sqlite3.Row) -> None:
@@ -1168,6 +1220,132 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(200, admin_transfers(status, search, query.get("flagged", [""])[0] == "1", int(offset)))
         else:
             self.send_json(404, {"error": "Not found"})
+
+    def admin_post(self, path: str, user: sqlite3.Row) -> None:
+        """Create, edit, block, unblock or delete users. Same role check as admin_get."""
+        if user["role"] != "admin":
+            self.send_json(403, {"error": "Administrator access is required"})
+            return
+        if path == "/api/admin/users":
+            self.admin_create_user(user)
+            return
+        match = re.fullmatch(r"/api/admin/users/([0-9]{1,9})(?:/(block|unblock|delete))?", path)
+        if not match:
+            self.send_json(404, {"error": "Not found"})
+            return
+        target_id, action = int(match.group(1)), match.group(2) or "update"
+        try:
+            fields = admin_user_fields(self.read_json(), creating=False) if action == "update" else None
+        except (ValueError, TypeError) as exc:
+            self.send_json(400, {"error": str(exc) or "Invalid details"})
+            return
+        with DB_LOCK, connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            target = db.execute("SELECT * FROM users WHERE id=?", (target_id,)).fetchone()
+            if not target:
+                db.rollback()
+                self.send_json(404, {"error": "User not found"})
+                return
+            # An administrator never locks themselves out, so the bank always keeps one.
+            if target_id == user["user_id"] and (action != "update" or fields["role"] != "admin"):
+                db.rollback()
+                self.send_json(400, {"error": "You cannot block, delete or remove the role of your own account"})
+                return
+            status, result = getattr(self, f"admin_{action}_user")(db, user, target, fields)
+            if status >= 400:
+                db.rollback()
+            else:
+                db.commit()
+        self.send_json(status, result)
+
+    def admin_create_user(self, admin: sqlite3.Row) -> None:
+        try:
+            fields = admin_user_fields(self.read_json(), creating=True)
+        except (ValueError, TypeError) as exc:
+            self.send_json(400, {"error": str(exc) or "Invalid details"})
+            return
+        with DB_LOCK, connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            if db.execute("SELECT 1 FROM users WHERE email=? COLLATE NOCASE", (fields["email"],)).fetchone():
+                db.rollback()
+                self.send_json(409, {"error": "An account with this email already exists"})
+                return
+            if fields["phone"] and db.execute("SELECT 1 FROM users WHERE phone_number=?", (fields["phone"],)).fetchone():
+                db.rollback()
+                self.send_json(409, {"error": "This phone number is already linked to another account"})
+                return
+            user_id = db.execute("INSERT INTO users(full_name,email,phone_number,password_hash,role,created_at) VALUES(?,?,?,?,?,?)",
+                                 (fields["name"], fields["email"], fields["phone"], password_hash(fields["password"]),
+                                  fields["role"], now())).lastrowid
+            customer = db.execute("INSERT INTO customers(name,account_number) VALUES(?,?)",
+                                  (fields["name"], "KZ•• " + secrets.token_hex(4).upper())).lastrowid
+            account_id = db.execute("INSERT INTO accounts(customer_id,label,balance_cents,owner_user_id,card_number) VALUES(?,?,?,?,?)",
+                                    (customer, "Everyday account", 0, user_id, new_card_number(db))).lastrowid
+            add_ledger_entry(db, account_id, 0, "opening")
+            insert_audit(db, admin["user_id"], "User created", "user", str(user_id),
+                         f"Created {fields['name']} as {fields['role']}.")
+            db.commit()
+            result = admin_user(db, user_id)
+        self.send_json(201, result)
+
+    @staticmethod
+    def admin_update_user(db: sqlite3.Connection, admin: sqlite3.Row, target: sqlite3.Row, fields: dict) -> tuple[int, dict]:
+        if fields["phone"] and db.execute("SELECT 1 FROM users WHERE phone_number=? AND id<>?",
+                                          (fields["phone"], target["id"])).fetchone():
+            return 409, {"error": "This phone number is already linked to another account"}
+        changes = [label for label, column, key in (("name", "full_name", "name"), ("phone number", "phone_number", "phone"),
+                                                     ("role", "role", "role")) if target[column] != fields[key]]
+        db.execute("UPDATE users SET full_name=?,phone_number=?,role=? WHERE id=?",
+                   (fields["name"], fields["phone"], fields["role"], target["id"]))
+        db.execute("UPDATE customers SET name=? WHERE id IN (SELECT customer_id FROM accounts WHERE owner_user_id=?)",
+                   (fields["name"], target["id"]))
+        if changes:
+            insert_audit(db, admin["user_id"], "User updated", "user", str(target["id"]),
+                         f"Updated {fields['name']}: " + ", ".join(changes) + ".")
+        return 200, admin_user(db, target["id"])
+
+    @staticmethod
+    def admin_block_user(db: sqlite3.Connection, admin: sqlite3.Row, target: sqlite3.Row, fields: None) -> tuple[int, dict]:
+        if target["blocked_at"]:
+            return 409, {"error": "This user is already blocked"}
+        db.execute("UPDATE users SET blocked_at=? WHERE id=?", (now(), target["id"]))
+        db.execute("DELETE FROM sessions WHERE user_id=?", (target["id"],))
+        db.execute("DELETE FROM password_reset_tokens WHERE user_id=?", (target["id"],))
+        # Their own future payments stop too; money already moved and the history stay as they are.
+        cancelled = db.execute("""UPDATE scheduled_transfers SET status='Cancelled',updated_at=?
+            WHERE status='Scheduled' AND (user_id=? OR sender_account_id IN (SELECT id FROM accounts WHERE owner_user_id=?))""",
+                               (now(), target["id"], target["id"])).rowcount
+        insert_audit(db, admin["user_id"], "User blocked", "user", str(target["id"]),
+                     f"Blocked {target['full_name']}; signed out and {cancelled} scheduled transfers cancelled.")
+        return 200, admin_user(db, target["id"])
+
+    @staticmethod
+    def admin_unblock_user(db: sqlite3.Connection, admin: sqlite3.Row, target: sqlite3.Row, fields: None) -> tuple[int, dict]:
+        if not target["blocked_at"]:
+            return 409, {"error": "This user is not blocked"}
+        db.execute("UPDATE users SET blocked_at=NULL WHERE id=?", (target["id"],))
+        insert_audit(db, admin["user_id"], "User unblocked", "user", str(target["id"]), f"Unblocked {target['full_name']}.")
+        return 200, admin_user(db, target["id"])
+
+    @staticmethod
+    def admin_delete_user(db: sqlite3.Connection, admin: sqlite3.Row, target: sqlite3.Row, fields: None) -> tuple[int, dict]:
+        if user_has_history(db, target["id"]):
+            return 409, {"error": "This user has money, transfers or deposits. Block the user instead"}
+        accounts = [row["id"] for row in db.execute("SELECT id FROM accounts WHERE owner_user_id=?", (target["id"],))]
+        customers = {row[0] for row in db.execute("SELECT customer_id FROM accounts WHERE owner_user_id=?", (target["id"],))}
+        marks = ",".join("?" * len(accounts))
+        if accounts:
+            db.execute(f"DELETE FROM ledger_entries WHERE account_id IN ({marks})", accounts)
+            db.execute(f"DELETE FROM accounts WHERE id IN ({marks})", accounts)
+        for customer in customers:
+            db.execute("DELETE FROM customers WHERE id=? AND NOT EXISTS (SELECT 1 FROM accounts WHERE customer_id=?)",
+                       (customer, customer))
+        db.execute("DELETE FROM audit_logs WHERE actor_user_id=?", (target["id"],))  # their sign-ins only: no money moved
+        db.execute("DELETE FROM sessions WHERE user_id=?", (target["id"],))
+        db.execute("DELETE FROM users WHERE id=?", (target["id"],))
+        insert_audit(db, admin["user_id"], "User deleted", "user", str(target["id"]),
+                     f"Deleted {target['full_name']}, who had no money, transfers or deposits.")
+        return 200, {"ok": True, "id": target["id"]}
 
     @staticmethod
     def user_account_ids(user_id: int) -> list[int]:
@@ -1243,6 +1421,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         user = self.require_user(csrf=True)
         if not user:
+            return
+        if path.startswith("/api/admin/"):
+            self.admin_post(path, user)
             return
         if path == "/api/profile":
             self.update_profile(user)
@@ -1703,7 +1884,9 @@ class Handler(BaseHTTPRequestHandler):
                 return
             db.execute("INSERT INTO password_reset_attempts(email_key,ip_key,requested_at) VALUES(?,?,?)",
                        (email_key, ip_key, current_time))
-            user = db.execute("SELECT id,full_name,email FROM users WHERE email=? COLLATE NOCASE", (email,)).fetchone()
+            # A blocked user gets the same answer as everyone else, but no link.
+            user = db.execute("SELECT id,full_name,email FROM users WHERE email=? COLLATE NOCASE AND blocked_at IS NULL",
+                              (email,)).fetchone()
             if user:
                 db.execute("DELETE FROM password_reset_tokens WHERE user_id=?", (user["id"],))
                 raw_token = secrets.token_urlsafe(32)
@@ -1748,7 +1931,7 @@ class Handler(BaseHTTPRequestHandler):
             db.execute("BEGIN IMMEDIATE")
             reset = db.execute("""SELECT t.id,t.user_id,u.full_name FROM password_reset_tokens t
                 JOIN users u ON u.id=t.user_id
-                WHERE t.token_hash=? AND t.used_at IS NULL AND t.expires_at>?""",
+                WHERE t.token_hash=? AND t.used_at IS NULL AND t.expires_at>? AND u.blocked_at IS NULL""",
                                (token_hash, current_time)).fetchone()
             if not reset:
                 db.rollback()
@@ -1795,13 +1978,18 @@ class Handler(BaseHTTPRequestHandler):
                 db.rollback()
                 self.reject_blocked_login(wait)
                 return
-            user = db.execute("SELECT id,full_name,password_hash FROM users WHERE email=? COLLATE NOCASE", (email,)).fetchone()
+            user = db.execute("SELECT id,full_name,password_hash,blocked_at FROM users WHERE email=? COLLATE NOCASE",
+                              (email,)).fetchone()
             if not user or not verify_password(old_password, user["password_hash"]):
                 record_login_failure(db, user, email_key, ip_key, current_time)
                 db.commit()
                 self.send_json(401, {"error": "Email or old password is incorrect"})
                 return
             db.execute("DELETE FROM login_attempts WHERE email_key=?", (email_key,))
+            if user["blocked_at"]:
+                db.commit()
+                self.send_json(403, {"error": "This account is blocked. Contact the bank"})
+                return
             db.execute("DELETE FROM password_reset_tokens WHERE user_id=?", (user["id"],))  # older links must stop working
             db.execute("UPDATE users SET password_hash=? WHERE id=?", (password_hash(new_password), user["id"]))
             db.execute("DELETE FROM sessions WHERE user_id=?", (user["id"],))
@@ -1888,6 +2076,10 @@ class Handler(BaseHTTPRequestHandler):
                 # Only this email's failures are forgotten: signing in to one account
                 # must not reset the count of guesses made against others from the same IP.
                 db.execute("DELETE FROM login_attempts WHERE email_key=?", (email_key,))
+                if found["blocked_at"]:  # told only after the right password, so guessing reveals nothing
+                    db.commit()
+                    self.send_json(403, {"error": "This account is blocked. Contact the bank"})
+                    return
                 user_id = found["id"]
             db.execute("DELETE FROM sessions WHERE user_id=?", (user_id,))
             sid, csrf = create_session(db, user_id)

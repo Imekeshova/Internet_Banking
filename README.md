@@ -362,6 +362,8 @@ Verification on 2 December 2026 (current `main`, after the move to `src/`, `test
 
 Detector follow-up on 2 December 2026: scheduled transfers are now scored when they run, and the confirmation dialog warns about unusual transfers. **154 Python tests passed** (5 new detector tests) and **88 JavaScript checks passed** (2 new confirmation tests).
 
+Final verification on 9 December 2026 (current `main`): **189 Python tests passed** and **102 JavaScript checks passed**. New since the previous check: admin user management, admin search, the limit on recipient checks by phone or card, and security tests that only the administrator can manage users and search (`403` for a customer, `403` without a valid CSRF token).
+
 ## Security, Privacy & Ethics Compliance
 
 | Dimension | Implemented Control | Verification / Evidence |

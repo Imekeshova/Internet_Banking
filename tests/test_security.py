@@ -92,6 +92,39 @@ class SecurityChecks(unittest.TestCase):
         for path in ADMIN_POST:
             self.assertEqual(invoke("POST", self.example(path), {}, cookie=cookie, csrf=csrf)[0], 403, path)
 
+    def test_admin_user_management_and_search_need_admin_role_and_csrf_token(self):
+        admin, admin_csrf = self.login(ARUZHAN)
+        customer, customer_csrf = self.login(DIAS)
+        _, foreign_csrf = self.login(AMINA)
+        state = "SELECT id,full_name,email,phone_number,role,blocked_at FROM users ORDER BY id"
+        before, audit = self.rows(state), self.rows("SELECT COUNT(*) FROM audit_logs")
+        new_user = {"name": "Mallory", "email": "mallory@example.test", "password": NEW_PASSWORD, "role": "admin"}
+        changes = (("/api/admin/users", new_user), ("/api/admin/users/3", {"name": "Amina", "role": "admin"}),
+                   ("/api/admin/users/3/block", {}), ("/api/admin/users/3/unblock", {}), ("/api/admin/users/3/delete", {}))
+        for path, body in changes:
+            for csrf in ("", "invented", foreign_csrf, customer_csrf):
+                with self.subTest(path=path, csrf=csrf):
+                    self.assertEqual(invoke("POST", path, body, cookie=admin, csrf=csrf)[0], 403)
+            with self.subTest(path=path, who="customer"):
+                code, _, data = invoke("POST", path, body, cookie=customer, csrf=customer_csrf)
+                self.assertEqual((code, data), (403, {"error": "Administrator access is required"}))
+        self.assertEqual(self.rows(state), before, "Rejected requests must not change users")
+        self.assertEqual(self.rows("SELECT COUNT(*) FROM audit_logs"), audit)
+
+        code, _, data = invoke("GET", "/api/admin/search?q=amina", cookie=customer)
+        self.assertEqual((code, data), (403, {"error": "Administrator access is required"}))
+        code, _, data = invoke("GET", "/api/admin/search?q=amina", cookie=admin)
+        self.assertEqual(code, 200)
+        self.assertIn(AMINA, json.dumps(data))
+        # The same requests succeed with the admin's own token, so the 403s above came from the checks.
+        self.assertEqual(invoke("POST", "/api/admin/users", new_user, cookie=admin, csrf=admin_csrf)[0], 201)
+        self.assertEqual(invoke("POST", "/api/admin/users/3/block", {}, cookie=admin, csrf=admin_csrf)[0], 200)
+        # A demoted admin loses access on the next request, without signing out.
+        with server.connect() as db:
+            db.execute("UPDATE users SET role='customer' WHERE email=?", (ARUZHAN,))
+        self.assertEqual(invoke("GET", "/api/admin/search?q=amina", cookie=admin)[0], 403)
+        self.assertEqual(invoke("POST", "/api/admin/users/3/unblock", {}, cookie=admin, csrf=admin_csrf)[0], 403)
+
     def test_expired_session_is_rejected(self):
         cookie, _ = self.login(DIAS)
         with server.connect() as db:

@@ -13,8 +13,8 @@
 | Student ID | GitHub | Contribution | Main files |
 | --- | --- | --- | --- |
 | 24B031819 | [Imekeshova](https://github.com/Imekeshova) | **Systems analysis & requirements.** Requirements and acceptance criteria; RU / KK / EN interface; weekly and monthly statistics; localized dates and calendar; transfers by card and phone with the send-by switch; term deposits; Render deployment; aim, objectives, competitors and SWOT | `src/index.html` (client tabs, translations), `src/analytics.js`, `src/date-picker.js`, `src/deposits.js`, `src/server.py` (cards, deposits), `render.yaml`, `docs/aim_objectives.md`, `docs/competitors_swot.md`, `docs/requirements.md` |
-| 24B030251 | [kozhazamshahaha](https://github.com/kozhazamshahaha) | **Data & database.** Demo data in `seed/` (14 customers with phones and cards, transfer history); ledger entries and balance reconciliation; sign-in attempt limit; ER diagram | `seed/seed.py`, `src/server.py` (schema, ledger, sign-in limit), `tests/test_seed.py`, `tests/test_login_limit.py`, `docs/er_diagram.dbml` |
-| 24B032037 | [SultanbekulyYelnur](https://github.com/SultanbekulyYelnur) | **Application & development.** Move to `src/`; admin panel (users, all transfers with search and filters, summary); receipts and personal data; frontend tests for the new tabs | `src/admin.js`, `src/admin.css`, `src/server.py` (admin API), `tests/test_admin.py`, `tests/test_features_ui.cjs`, `tests/helpers/app_harness.cjs` |
+| 24B030251 | [kozhazamshahaha](https://github.com/kozhazamshahaha) | **Data & database.** Demo data in `seed/` (14 customers with phones and cards, transfer history); ledger entries and balance reconciliation; sign-in attempt limit; admin search across users, transfers and deposits; ER diagram | `seed/seed.py`, `src/server.py` (schema, ledger, sign-in limit, admin search), `tests/test_seed.py`, `tests/test_login_limit.py`, `tests/test_admin_search.py`, `tests/test_admin_search_ui.cjs`, `docs/er_diagram.dbml` |
+| 24B032037 | [SultanbekulyYelnur](https://github.com/SultanbekulyYelnur) | **Application & development.** Move to `src/`; admin panel (summary, all transfers with filters, user management: create, edit, block, unblock, delete); receipts and personal data; frontend tests for the new tabs | `src/admin.js`, `src/admin.css`, `src/server.py` (admin API), `tests/test_admin.py`, `tests/test_admin_crud.py`, `tests/test_features_ui.cjs`, `tests/helpers/app_harness.cjs` |
 | 24B031756 | [Madik890](https://github.com/Madik890) | **Architecture & security.** Password reset by email; access checks on every endpoint; `Secure` session cookie on HTTPS; `.env.example`; use-case and architecture diagrams | `src/server.py` (password reset, access control), `.env.example`, `tests/test_security.py`, `docs/use_case_diagram.puml`, `docs/architecture.puml` |
 | 24B032136 | [Khanshaiymm](https://github.com/Khanshaiymm) | **Testing, analytics & integration.** Core automated test suite; suspicious-transfer detector; transfer confirmation dialog with risk warning; README and final checks | `tests/test_bank.py`, `tests/test_fraud.py`, `src/server.py` (risk scoring), `src/index.html` (confirmation dialog), `README.md` |
 
@@ -23,7 +23,7 @@
 A web demo of a Kazakh internet bank. No real money is moved and all data is fictional.
 
 - **Customers** sign in, see their accounts and masked card, send money by phone number, card number or from a saved list, schedule transfers for later, open and close term deposits, search their history, view weekly and monthly statistics and print receipts.
-- **The administrator** sees all users, all transfers with search and status filters, a daily summary with suspicious transfers, and the audit log.
+- **The administrator** manages users (create, edit, block, unblock, delete), searches users, transfers and deposits in one box, sees all transfers with status filters, a daily summary with suspicious transfers, and the audit log.
 - **The server** checks limits, prevents double charges with a unique transfer reference, flags suspicious transfers and keeps a ledger that every balance can be reconciled with.
 
 Main process: `enter recipient → see recipient name → check and confirm → Pending → Completed or Failed`.
@@ -48,7 +48,7 @@ Open http://127.0.0.1:8000 and sign in with a demo account:
 - On Windows you can also double-click `start.bat`.
 - The first start creates `banking.sqlite3` and fills it from [`seed/`](seed/README.md). To start again with fresh demo data, stop the server and delete `banking.sqlite3`.
 - Settings are environment variables; every one is listed with a safe example value in [`.env.example`](.env.example). No `.env` file is needed for a local run.
-- Tests: `python -m unittest discover -s tests -t .` and `node --test tests/test_ui.cjs tests/test_analytics_ui.cjs tests/test_date_picker.cjs tests/test_features_ui.cjs`.
+- Tests: `python -m unittest discover -s tests -t .` and `node --test tests/test_ui.cjs tests/test_analytics_ui.cjs tests/test_date_picker.cjs tests/test_features_ui.cjs tests/test_admin_search_ui.cjs`.
 
 ## Demo Components
 
@@ -56,8 +56,8 @@ Open http://127.0.0.1:8000 and sign in with a demo account:
 | --- | --- | --- | --- |
 | **5+ functions** | Works | Sign-in and registration, transfers by phone / card / saved recipient, scheduled transfers, term deposits, statistics, receipts, password reset, suspicious-transfer detector, transfer confirmation | [`src/server.py`](src/server.py), [`src/index.html`](src/index.html), [`src/deposits.js`](src/deposits.js), [`src/analytics.js`](src/analytics.js) |
 | **Multi-language** | Works | EN / RU / KK buttons before and after sign-in; forms, statuses, errors, dates, receipts, admin and deposit tabs are translated; the choice is remembered | [`src/index.html`](src/index.html) (`I18N`), [`tests/test_ui.cjs`](tests/test_ui.cjs) |
-| **Search** | Works | Customer: history search and date filters. Admin: search all transfers by name, reference or description (Cyrillic in any case) with status and *suspicious only* filters | [`src/index.html`](src/index.html) (`historySearch`), [`src/admin.js`](src/admin.js), `/api/admin/transfers` in [`src/server.py`](src/server.py) |
-| **Admin panel** | Works | **Admin** tab only for the `admin` role: summary, user list without secrets, all transfers; an **Audit Log** button for the administrator. The server returns `403` to everyone else | [`src/admin.js`](src/admin.js), `/api/admin/*` in [`src/server.py`](src/server.py), [`tests/test_admin.py`](tests/test_admin.py) |
+| **Search** | Works | Customer: history search and date filters. Admin: one search box over users (name, email, phone, card, account), transfers and deposits, plus the transfer list search with status and *suspicious only* filters (Cyrillic in any case) | [`src/index.html`](src/index.html) (`historySearch`), [`src/admin.js`](src/admin.js), `/api/admin/search` and `/api/admin/transfers` in [`src/server.py`](src/server.py), [`tests/test_admin_search.py`](tests/test_admin_search.py) |
+| **Admin panel** | Works | **Admin** tab only for the `admin` role: summary, user management (create, edit, block, unblock, delete), global search, all transfers; an **Audit Log** button for the administrator. The server returns `403` to everyone else | [`src/admin.js`](src/admin.js), `/api/admin/*` in [`src/server.py`](src/server.py), [`tests/test_admin.py`](tests/test_admin.py), [`tests/test_admin_crud.py`](tests/test_admin_crud.py) |
 
 ### Screenshots
 
@@ -123,13 +123,17 @@ Internet_Banking/
 │   ├── test_cards.py     # Card and phone numbers, transfers by card
 │   ├── test_deposits.py  # Opening, interest and closing of term deposits
 │   ├── test_admin.py     # Administrator panel API
+│   ├── test_admin_crud.py # Creating, editing, blocking and deleting users
+│   ├── test_admin_search.py # Admin search across users, transfers and deposits
 │   ├── test_security.py  # Access control, sessions, cookies and configuration
 │   ├── test_login_limit.py # Sign-in attempt limit
+│   ├── test_recipient_lookup_limit.py # Limit on recipient checks by phone or card
 │   ├── test_seed.py      # Demo data and ledger reconciliation
 │   ├── test_ui.cjs       # Localization and form behavior checks
 │   ├── test_analytics_ui.cjs # Async statistics and keyboard-focus regressions
 │   ├── test_date_picker.cjs # Date parsing, leap years and timezone independence
-│   └── test_features_ui.cjs # Admin, deposits and phone/card transfer screens
+│   ├── test_features_ui.cjs # Admin, deposits and phone/card transfer screens
+│   └── test_admin_search_ui.cjs # Admin search box
 ├── .env.example          # All settings with safe example values
 ├── render.yaml           # Render deployment config
 ├── start.bat             # One-click Windows launcher
@@ -194,7 +198,7 @@ Defaults can be changed with environment variables before launching the server:
 
 ## Send by Phone, Card or Saved Recipient
 
-The **Send by** switch on the transfer form chooses how the recipient is given: a saved recipient from the list, a phone number, or a card number. Only the selected method is sent to the server. For a phone or card, the app looks up the recipient after typing stops and shows their name before confirmation. An unknown or malformed card, or sending to your own card from the same account, is rejected without creating a transfer. Transfers by card can also be scheduled.
+The **Send by** switch on the transfer form chooses how the recipient is given: a saved recipient from the list, a phone number, or a card number. Only the selected method is sent to the server. For a phone or card, the app looks up the recipient after typing stops and shows their name before confirmation. To stop anyone collecting names by trying many numbers, each user may make at most 20 such checks a minute and 100 an hour; after that the server answers `429` with a translated message until the window passes. An unknown or malformed card, or sending to your own card from the same account, is rejected without creating a transfer. Transfers by card can also be scheduled.
 
 ## Term Deposits
 
@@ -213,7 +217,8 @@ Opening moves the amount from the account once per reference (a retry does not d
 The **Admin** tab is visible only to the administrator (`aruzhan@example.test`); the server rejects admin requests from everyone else, also when the role is removed during an open session. The panel shows:
 
 * a summary: number of users, transfers, waiting scheduled transfers, suspicious transfers, and today's completed transfers and amount;
-* the user list with contacts and masked card numbers (no password hashes or balances);
+* the user list with contacts and masked card numbers (no password hashes or balances), with **user management**: create a customer or administrator, edit name, phone and role, block and unblock, and delete. A user with money or history is blocked instead of deleted, so balances and history stay correct; a blocked user is signed out, cannot sign in or receive transfers, and their scheduled transfers are cancelled. The administrator cannot block or demote themselves;
+* one **search** box over users (name, email, phone, card, account), transfers and deposits, with at most ten results per group and full card numbers never shown;
 * all transfers and scheduled instructions, newest first, with filters by status, a *suspicious only* filter with the risk reasons, search by name, reference or description (Cyrillic in any case), and paging.
 
 ## Languages and Transfer Statistics
@@ -317,7 +322,7 @@ python -m unittest discover -s tests -t . -v
 With Node.js installed, run the dependency-free JavaScript checks for translation coverage, form behavior, async statistics, keyboard focus, the admin and deposit tabs and syntax:
 
 ```powershell
-node --test tests/test_ui.cjs tests/test_analytics_ui.cjs tests/test_date_picker.cjs tests/test_features_ui.cjs
+node --test tests/test_ui.cjs tests/test_analytics_ui.cjs tests/test_date_picker.cjs tests/test_features_ui.cjs tests/test_admin_search_ui.cjs
 ```
 
 Both commands only use temporary databases, so they can be run while the demo server is open.
@@ -336,7 +341,10 @@ Both commands only use temporary databases, so they can be run while the demo se
 * **Cards and phone transfers (`test_cards.py`):** unique demo phone and card numbers that survive a restart, a new card on registration, transfers by card (immediate and scheduled), unknown or malformed cards rejected without a transfer, no sending to your own card from the same account, and the recipient name shown before confirmation.
 * **Term deposits (`test_deposits.py`):** opening moves money once per reference, interest grows with time, early closing returns only the principal, closing after maturity pays interest once, end-of-month maturity dates, invalid deposits rejected, and customers cannot see or close each other's deposits.
 * **Administrator panel (`test_admin.py`):** only the administrator can use the endpoints (also when the role is removed during an open session), the user list has no secrets, the summary matches the database, status/suspicious filters, search with Cyrillic in any case, paging without overlaps and invalid filters rejected.
+* **User management (`test_admin_crud.py`):** only an administrator with a valid token can manage users, created customers get an empty account and can sign in, bad or duplicate details are rejected, the administrator cannot lock themselves out, blocking signs the user out and stops sign-in, incoming transfers and schedules while keeping money and history, users with money or history are blocked instead of deleted, and an old database gets the new column without losing users.
+* **Admin search (`test_admin_search.py`, `test_admin_search_ui.cjs`):** only the administrator can search, queries of 2–100 characters, users found by email, phone, card and account, deposits by reference, owner and status, no full cards or password hashes in results, at most ten results per group, and special characters treated as plain text.
 * **Access control and configuration (`test_security.py`):** every server endpoint is listed and checked for a session, CSRF token of the same session, admin-only routes, expired sessions, no other customers' private data in responses, secure cookie flag only on HTTPS, password-reset links that stop working after a change, hidden query strings in the log, and `.env.example`/`.gitignore` contents.
+* **Recipient check limit (`test_recipient_lookup_limit.py`):** 20 checks a minute and 100 an hour per user, found and not-found checks both count, other users are not affected, the risk preview counts too, transfers themselves are not limited, and a restart starts the count again.
 * **Sign-in limit (`test_login_limit.py`):** 5 failed attempts in 15 minutes per email or IP, the sixth is blocked even with the right password, the block ends after 15 minutes, survives a restart, is audited once, and a forwarded IP is only trusted behind a configured proxy.
 * **Demo data and ledger (`test_seed.py`):** a new database gets complete demo users and a history over several weeks with every outcome, a restart adds nothing, demo cards are never valid real card numbers, and every account reconciles with its ledger entries after transfers, deposits, registration and deletion; a changed balance is detected.
 * **Admin, deposit and send-by screens (`test_features_ui.cjs`):** the admin tab is hidden from customers, filters send canonical values and ignore late answers, the deposit confirmation sends once, early closing needs a second click, phone lookup waits until typing stops, switching the send-by method clears the old preview, and every tab follows the chosen language.
@@ -360,6 +368,7 @@ Detector follow-up on 2 December 2026: scheduled transfers are now scored when t
 | --- | --- | --- |
 | **Threats (Credentials & Sessions)** | Salted `PBKDF2-HMAC-SHA256` password hashing, `HttpOnly; SameSite=Strict` cookies, and mandatory `X-CSRF-Token` validation. | `test_09`, `test_10`, `test_11` |
 | **Threats (Access Control / IDOR)** | Server-side ownership checks on accounts, transfers, and restricted access to the system **Audit Log**. | `test_12`, `test_24` |
+| **Threats (Guessing phones or cards)** | Each user may check a recipient by phone or card at most 20 times a minute and 100 times an hour (`429`, message in EN / RU / KK), so the names of customers cannot be collected by trying many numbers. | `tests/test_recipient_lookup_limit.py` |
 | **Threats (Password guessing)** | 5 failed sign-ins in 15 minutes per email or IP block sign-in for 15 minutes (`429`) and add an audit event. | `tests/test_login_limit.py` |
 | **Threats (Physical Terminal, proposed)** | A future branch terminal would use a `PCI-PTS` encrypted PIN pad and USB device whitelisting. | Hardware & security plan from our semester labs (Lab 5–6) |
 | **Privacy (Data Minimization)** | Recipient lists display only masked account numbers (`KZ•• 1042`) without exposing full account details or balances. | `GET /api/recipients`, `test_23` |
@@ -413,7 +422,7 @@ Which AI tools we used, for what, and what we checked or changed is described in
 5. Use **Send by → Card** (for example Dias T., `4400 4300 8821 8821`) and show that the recipient's name appears before confirmation; try an unknown card to show it is rejected.
 6. Schedule a transfer for later and cancel it.
 7. Open a 3-month deposit on the **Deposits** tab, then close it early and show that only the principal is returned.
-8. Open the **Admin** tab: summary, user list, the *suspicious only* filter (two seeded transfers are flagged) and search.
+8. Open the **Admin** tab: summary, search for a user by phone or card, block and unblock a customer, the *suspicious only* filter (two seeded transfers are flagged) and the transfer search.
 9. Open the **Audit Log** and show that the server rejects it for a customer (for example `dias@example.test`).
 10. Switch EN → RU → KK and refresh to show that the language is remembered.
 11. Open **Statistics** and compare the week/month totals and the largest/smallest/frequent-recipient cards with the completed outgoing transfers in Recent Activity.

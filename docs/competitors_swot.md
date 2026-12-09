@@ -17,3 +17,16 @@ Our project is a student demo, not a commercial bank. We compare it with three r
 | • Transfers cannot be debited twice: each request has a unique reference.<br>• Clear statuses, receipts and an audit log.<br>• Three languages (EN / RU / KK).<br>• Transfers by phone or card show the recipient's name before confirmation.<br>• Automated tests for money logic, security and the interface.<br>• Live online demo on Render that anyone can open. | • Demo only: no real money, no connection to other banks.<br>• Only 14 fictional demo customers.<br>• The free hosting sleeps when idle and resets the database after a restart.<br>• SQLite and a single Python server are not built for many users at the same time.<br>• No mobile app, only a web page. |
 | **Opportunities** | **Threats** |
 | • Add payments for utilities and mobile operators.<br>• Add notifications (email or SMS) when a transfer completes.<br>• Use the transfer statistics to give saving tips.<br>• Add a second sign-in factor (SMS code) for large transfers. | • Large banks already offer all these features for free.<br>• Security risks: password guessing, stolen sessions.<br>• Rules of the National Bank of Kazakhstan for real payment services.<br>• Users may not trust a new, unknown bank. |
+
+## What the SWOT tells us (decision)
+
+We do not try to compete with Kaspi.kz or Halyk on the number of features. Our choice is to be **the clearest and safest way to send money**: every transfer is checked before it is sent and is never charged twice.
+
+| Strategy | What we do | Done in the project |
+|---|---|---|
+| **Use strengths for opportunities (S+O)** | Build on safe transfers and three languages: show the recipient's name, a confirmation step and a clear status for every transfer. | Transfers by phone and card with the recipient's name, confirmation dialog, statuses, receipts, EN / RU / KK. |
+| **Use strengths against threats (S+T)** | Answer the security threats with checks on the server, not only in the browser. | Sign-in limit (5 attempts in 15 minutes), limit on recipient checks by phone or card (20 a minute, 100 an hour), suspicious-transfer detector, admin-only routes with `403`, blocking of users. |
+| **Fix weaknesses with opportunities (W+O)** | Make the demo easy to try and to trust. | Live demo on Render, 14 demo customers with phones and cards, several weeks of history, admin panel to manage users. |
+| **Reduce weaknesses and threats (W+T)** | Be honest about the limits of a demo and plan the next steps. | README states the demo scope; the next steps are a managed database instead of SQLite, a second sign-in factor (SMS code) for large transfers, and checks for the rules of the National Bank of Kazakhstan before any real launch. |
+
+**Final decision:** keep the focus on safe and clear transfers, which the SWOT shows is our main strength and the answer to the biggest threats, and leave payments and a mobile app for after the course.

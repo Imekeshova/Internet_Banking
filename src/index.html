@@ -131,6 +131,7 @@
     "chooseCardError": "Enter the recipient’s card number.",
     "cardInvalid": "Enter a valid 16-digit card number",
     "cardRecipientNotFound": "No account was found for this card number",
+    "recipientLookupLimited": "Too many recipient checks. Try again in a few minutes.",
     "showCard": "Show",
     "hideCard": "Hide",
     "profile": "Personal information",
@@ -454,6 +455,7 @@
     "chooseCardError": "Введите номер карты получателя.",
     "cardInvalid": "Введите корректный 16-значный номер карты",
     "cardRecipientNotFound": "Счёт с таким номером карты не найден",
+    "recipientLookupLimited": "Слишком много проверок получателя. Повторите через несколько минут.",
     "showCard": "Показать",
     "hideCard": "Скрыть",
     "profile": "Личные данные",
@@ -777,6 +779,7 @@
     "chooseCardError": "Алушының карта нөмірін енгізіңіз.",
     "cardInvalid": "16 цифрлы дұрыс карта нөмірін енгізіңіз",
     "cardRecipientNotFound": "Бұл карта нөмірімен шот табылмады",
+    "recipientLookupLimited": "Алушыны тексеру тым көп рет жасалды. Бірнеше минуттан кейін қайталаңыз.",
     "showCard": "Көрсету",
     "hideCard": "Жасыру",
     "profile": "Жеке деректер",
@@ -1094,7 +1097,7 @@
   function statusText(value) { const canonical = String(value || ''); return t('status' + canonical.charAt(0).toUpperCase() + canonical.slice(1).toLowerCase()); }
   function accountLabel(value) { return value === 'Everyday account' ? t('everydayAccount') : value === 'Savings account' ? t('savingsAccount') : value || t('account'); }
   const msg = (key, params = {}) => ({key, params});
-  const SYSTEM_KEYS = ['positiveAmount','validAmount','validEmail','validSchedule','validDate','passwordResetInvalid','passwordResetNotConfigured','requestLarge','invalidRequest','invalidRequestData','signInRequired','tokenExpired','auditDenied','transferNotFound','notFound','scheduledNotFound','invalidReference','descriptionLong','invalidTransfer','differentRecipient','referenceScheduled','referenceMismatch','scheduleFuture','scheduleYear','reminderLong','invalidScheduled','referenceUsed','enterOldPassword','passwordLength','newPasswordLength','passwordMismatch','newPasswordMismatch','passwordDifferent','invalidPassword','wrongOldPassword','nameLength','enterPassword','invalidDetails','emailExists','wrongPassword','insufficientFunds','unavailableAccount','amountBelow','amountAbove','dailyWouldExceed','insufficientScheduled','passwordChanged','noAccount','sessionExpired','requestFailed','phoneInvalid','phoneDuplicate','phoneRecipientNotFound','emailDuplicate','currentPasswordRequired','currentPasswordInvalid','deleteConfirmationRequired','emailReserved','cardInvalid','cardRecipientNotFound','accountBlocked'];
+  const SYSTEM_KEYS = ['recipientLookupLimited','positiveAmount','validAmount','validEmail','validSchedule','validDate','passwordResetInvalid','passwordResetNotConfigured','requestLarge','invalidRequest','invalidRequestData','signInRequired','tokenExpired','auditDenied','transferNotFound','notFound','scheduledNotFound','invalidReference','descriptionLong','invalidTransfer','differentRecipient','referenceScheduled','referenceMismatch','scheduleFuture','scheduleYear','reminderLong','invalidScheduled','referenceUsed','enterOldPassword','passwordLength','newPasswordLength','passwordMismatch','newPasswordMismatch','passwordDifferent','invalidPassword','wrongOldPassword','nameLength','enterPassword','invalidDetails','emailExists','wrongPassword','insufficientFunds','unavailableAccount','amountBelow','amountAbove','dailyWouldExceed','insufficientScheduled','passwordChanged','noAccount','sessionExpired','requestFailed','phoneInvalid','phoneDuplicate','phoneRecipientNotFound','emailDuplicate','currentPasswordRequired','currentPasswordInvalid','deleteConfirmationRequired','emailReserved','cardInvalid','cardRecipientNotFound','accountBlocked'];
   const SYSTEM_MESSAGES = Object.fromEntries(SYSTEM_KEYS.map(key => [I18N.en[key], key]));
   SYSTEM_MESSAGES['Transfer reference is already in use'] = 'referenceUsed';
   SYSTEM_MESSAGES['insufficient funds'] = 'insufficientFunds';

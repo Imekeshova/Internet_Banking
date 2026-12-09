@@ -45,6 +45,12 @@ KZ_TIMEZONE = timezone(timedelta(hours=5))
 DB_LOCK = threading.Lock()
 PASSWORD_RESET_TTL_SECONDS = 30 * 60
 PASSWORD_RESET_RATE_LIMIT = 5
+# Recipient checks show a name for a phone or card, so they are limited per user to stop guessing
+# through many numbers. Kept in memory: a restart starts the count again.
+LOOKUP_LIMITS = ((60, 20), (3600, 100))  # (window in seconds, checks allowed in that window)
+LOOKUP_LIMITED_MESSAGE = "Too many recipient checks. Try again in a few minutes."
+LOOKUP_ATTEMPTS: dict[int, list[float]] = {}
+LOOKUP_LOCK = threading.Lock()
 PASSWORD_RESET_RATE_KEY = os.environ.get("BANK_RESET_RATE_KEY", "").encode() or secrets.token_bytes(32)
 LOGIN_FAILURE_LIMIT = 5
 LOGIN_FAILURE_WINDOW_SECONDS = 15 * 60
@@ -208,7 +214,23 @@ def table_columns(db: sqlite3.Connection, table: str) -> set[str]:
     return {row["name"] for row in db.execute(f"PRAGMA table_info({table})")}
 
 
+def lookup_allowed(user_id: int, now: float | None = None) -> bool:
+    """Count one recipient check for this user and say whether it is still within the limits."""
+    now = datetime.now(timezone.utc).timestamp() if now is None else now
+    longest = max(window for window, _ in LOOKUP_LIMITS)
+    with LOOKUP_LOCK:
+        recent = [moment for moment in LOOKUP_ATTEMPTS.get(user_id, []) if moment > now - longest]
+        if any(sum(moment > now - window for moment in recent) >= allowed for window, allowed in LOOKUP_LIMITS):
+            LOOKUP_ATTEMPTS[user_id] = recent
+            return False
+        recent.append(now)
+        LOOKUP_ATTEMPTS[user_id] = recent
+        return True
+
+
 def init_db() -> None:
+    with LOOKUP_LOCK:
+        LOOKUP_ATTEMPTS.clear()
     with connect() as db:
         db.executescript("""
         CREATE TABLE IF NOT EXISTS customers (
@@ -1226,6 +1248,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def lookup_recipient(self, user: sqlite3.Row) -> None:
         """Show who will receive the money before the customer confirms the transfer."""
+        if not lookup_allowed(user["user_id"]):
+            self.send_json(429, {"error": LOOKUP_LIMITED_MESSAGE})
+            return
         query = parse_qs(urlparse(self.path).query)
         try:
             phone = normalize_phone(query.get("phone", [""])[0])
@@ -1619,6 +1644,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def risk_check(self, user: sqlite3.Row) -> None:
         """Preview the detector result for the confirmation dialog. Read-only: nothing is saved or audited."""
+        if not lookup_allowed(user["user_id"]):  # it also tells whether a phone or card exists
+            self.send_json(429, {"error": LOOKUP_LIMITED_MESSAGE})
+            return
         try:
             payload = self.read_json()
             sender_id = account_id_from(payload.get("fromAccountId", 0))
